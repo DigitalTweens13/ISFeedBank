@@ -1,0 +1,775 @@
+[
+  {
+    "review_id": "13221086",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 123,
+        "topic_id": 104,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 126,
+        "end": 214,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 217,
+        "end": 291,
+        "topic_id": 104,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 294,
+        "end": 332,
+        "topic_id": 104,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 335,
+        "end": 413,
+        "topic_id": 104,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 415,
+        "end": 477,
+        "topic_id": 104,
+        "sentiment": "neutral"
+      }
+    ]
+  },
+  {
+    "review_id": "12992109",
+    "fragments": [
+      {
+        "start": 179,
+        "end": 283,
+        "topic_id": 109,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 285,
+        "end": 375,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 377,
+        "end": 431,
+        "topic_id": 101,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 433,
+        "end": 447,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 744,
+        "end": 773,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 775,
+        "end": 785,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 815,
+        "end": 829,
+        "topic_id": 109,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13275168",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 103,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 141,
+        "end": 235,
+        "topic_id": 106,
+        "sentiment": "negative"
+      },
+      {
+        "start": 238,
+        "end": 342,
+        "topic_id": 106,
+        "sentiment": "negative"
+      },
+      {
+        "start": 467,
+        "end": 598,
+        "topic_id": 106,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13264790",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 72,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 74,
+        "end": 146,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 148,
+        "end": 303,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 304,
+        "end": 381,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13195378",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 259,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 261,
+        "end": 309,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "12885311",
+    "fragments": [
+      {
+        "start": 155,
+        "end": 315,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 317,
+        "end": 342,
+        "topic_id": 109,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 344,
+        "end": 385,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 387,
+        "end": 406,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 409,
+        "end": 878,
+        "topic_id": 102,
+        "sentiment": "negative"
+      },
+      {
+        "start": 915,
+        "end": 956,
+        "topic_id": 106,
+        "sentiment": "neutral"
+      }
+    ]
+  },
+  {
+    "review_id": "13247738",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 59,
+        "topic_id": 105,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 61,
+        "end": 154,
+        "topic_id": 105,
+        "sentiment": "negative"
+      },
+      {
+        "start": 222,
+        "end": 254,
+        "topic_id": 105,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13192477",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 134,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 136,
+        "end": 226,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 292,
+        "end": 533,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 1079,
+        "end": 1127,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 1129,
+        "end": 1143,
+        "topic_id": 102,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13147984",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 102,
+        "topic_id": 106,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 104,
+        "end": 159,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 444,
+        "end": 508,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 514,
+        "end": 609,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 611,
+        "end": 662,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13081155",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 105,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 107,
+        "end": 160,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 162,
+        "end": 209,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 211,
+        "end": 277,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 279,
+        "end": 298,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 300,
+        "end": 327,
+        "topic_id": 108,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 329,
+        "end": 346,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 348,
+        "end": 397,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 399,
+        "end": 418,
+        "topic_id": 110,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 423,
+        "end": 447,
+        "topic_id": 110,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 449,
+        "end": 498,
+        "topic_id": 102,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13036990",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 65,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 67,
+        "end": 136,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 138,
+        "end": 235,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 237,
+        "end": 327,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 330,
+        "end": 469,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 471,
+        "end": 592,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 594,
+        "end": 692,
+        "topic_id": 107,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13365281",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 110,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 112,
+        "end": 200,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 206,
+        "end": 233,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 235,
+        "end": 405,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 411,
+        "end": 473,
+        "topic_id": 108,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 475,
+        "end": 518,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13377074",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 64,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 247,
+        "end": 282,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 284,
+        "end": 383,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 386,
+        "end": 522,
+        "topic_id": 102,
+        "sentiment": "positive"
+      },
+      {
+        "start": 524,
+        "end": 693,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 696,
+        "end": 756,
+        "topic_id": 109,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 758,
+        "end": 889,
+        "topic_id": 109,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 892,
+        "end": 935,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 937,
+        "end": 1007,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 1009,
+        "end": 1102,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "12918985",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 84,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 86,
+        "end": 265,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 268,
+        "end": 323,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 328,
+        "end": 481,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 483,
+        "end": 544,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 660,
+        "end": 714,
+        "topic_id": 109,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 719,
+        "end": 783,
+        "topic_id": 109,
+        "sentiment": "negative"
+      },
+      {
+        "start": 915,
+        "end": 999,
+        "topic_id": 109,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13212880",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 103,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 105,
+        "end": 284,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 286,
+        "end": 314,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 319,
+        "end": 419,
+        "topic_id": 107,
+        "sentiment": "negative"
+      },
+      {
+        "start": 420,
+        "end": 533,
+        "topic_id": 107,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13277982",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 98,
+        "topic_id": 105,
+        "sentiment": "negative"
+      },
+      {
+        "start": 171,
+        "end": 314,
+        "topic_id": 105,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 355,
+        "end": 380,
+        "topic_id": 105,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 468,
+        "end": 558,
+        "topic_id": 105,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 560,
+        "end": 583,
+        "topic_id": 105,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 585,
+        "end": 643,
+        "topic_id": 105,
+        "sentiment": "neutral"
+      }
+    ]
+  },
+  {
+    "review_id": "13207034",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 29,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 31,
+        "end": 69,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 101,
+        "end": 124,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 126,
+        "end": 150,
+        "topic_id": 102,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 152,
+        "end": 220,
+        "topic_id": 106,
+        "sentiment": "positive"
+      },
+      {
+        "start": 222,
+        "end": 264,
+        "topic_id": 107,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 266,
+        "end": 336,
+        "topic_id": 108,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 338,
+        "end": 359,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13413984",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 55,
+        "topic_id": 103,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 281,
+        "end": 388,
+        "topic_id": 103,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 389,
+        "end": 531,
+        "topic_id": 103,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 576,
+        "end": 655,
+        "topic_id": 103,
+        "sentiment": "positive"
+      },
+      {
+        "start": 657,
+        "end": 794,
+        "topic_id": 109,
+        "sentiment": "positive"
+      },
+      {
+        "start": 796,
+        "end": 823,
+        "topic_id": 109,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 825,
+        "end": 832,
+        "topic_id": 109,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13151364",
+    "fragments": [
+      {
+        "start": 172,
+        "end": 276,
+        "topic_id": 110,
+        "sentiment": "negative"
+      },
+      {
+        "start": 413,
+        "end": 481,
+        "topic_id": 110,
+        "sentiment": "positive"
+      },
+      {
+        "start": 506,
+        "end": 625,
+        "topic_id": 102,
+        "sentiment": "negative"
+      }
+    ]
+  }
+]

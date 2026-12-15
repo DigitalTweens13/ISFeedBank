@@ -8,6 +8,16 @@
 ```
 pip install -r requirements.txt   # faiss-cpu можно не ставить, тогда стратегия faiss_centroid пропускается
 python demo.py                    # одна и та же обработка с тремя стратегиями
-python -m unittest -v             # 8 тестов
+python -m unittest -v
 mypy --strict cluster_assigner demo.py tests
 ```
+
+Компонент выделения фрагментов и тональности описан в [review_annotation](review_annotation/README.md).
+
+[Запуск пайплайна и подключение к API](../../../docs/ml/integration.md)
+
+[Дневник экспериментов](../../../docs/ml/experiments.md)
+
+`demo.py` показывает лабораторное сравнение стратегий назначения готовых
+эмбеддингов. Полный inference использует `verification.inference`, а
+`ClusterAssigner` также нужен прежнему маршруту назначения тем.

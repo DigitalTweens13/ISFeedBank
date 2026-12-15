@@ -1,0 +1,18 @@
+{
+  "version": "cx3-development-retrospective10-pairs-v1",
+  "source": "last ten rows of review_topics/development_topics.json, topic labels retained",
+  "sentiment_provenance": "single AI-assisted reading of the source reviews before the four-way inference",
+  "aggregation": "negative_priority_v1",
+  "labels": {
+    "13075460": {"109": "negative", "105": "negative"},
+    "13281426": {"102": "negative", "108": "negative"},
+    "12964402": {"100": "neutral"},
+    "13266827": {"106": "negative", "109": "neutral"},
+    "13032333": {"102": "positive", "107": "positive"},
+    "13196912": {"102": "negative", "109": "negative"},
+    "13162905": {"102": "positive", "108": "positive", "106": "positive", "107": "positive"},
+    "12862770": {"107": "neutral", "109": "positive"},
+    "12934529": {"102": "positive", "107": "positive", "106": "positive", "109": "positive"},
+    "12939516": {"107": "negative"}
+  }
+}
