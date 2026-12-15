@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 from .models import ClusterAssignment, ClusterCatalog, Matrix
 from .strategies import ClusterAssignmentStrategy
 
@@ -38,11 +40,19 @@ class ClusterAssigner:
             raise ValueError(
                 f"ожидается батч (n, {self._catalog.dim}), получено {embeddings.shape}"
             )
+        if not np.isfinite(embeddings).all():
+            raise ValueError("embeddings должны содержать только конечные числа")
+        if not len(embeddings):
+            return []
         matches = self._strategy.assign(embeddings)
+        if len(matches) != len(embeddings):
+            raise ValueError("стратегия должна вернуть одно назначение на эмбеддинг")
         return [self._to_assignment(m.cluster_id, m.score) for m in matches]
 
     def _to_assignment(self, cluster_id: int, score: float) -> ClusterAssignment:
         # Слишком далёкий от всех кластеров отзыв помечается выбросом: возможно, это новая тема.
+        if not np.isfinite(score):
+            raise ValueError("стратегия должна вернуть конечную близость")
         if score < self._min_similarity:
             return ClusterAssignment(None, None, score, self._strategy.name, is_outlier=True)
         return ClusterAssignment(

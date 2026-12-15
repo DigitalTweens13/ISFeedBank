@@ -1,0 +1,258 @@
+import os
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import date, timedelta
+from pathlib import Path
+
+from .contracts import Analytics, Assignment, CaseDraft, Change, Fragment, Job, Period, Review, ReviewResult, TopicPair
+
+
+class MissingJob(Exception):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.path = path
+        with closing(self.connect()) as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS reviews (
+                    review_id TEXT PRIMARY KEY,
+                    published_date TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    error TEXT,
+                    annotated INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS reviews_by_date ON reviews(published_date);
+                CREATE TABLE IF NOT EXISTS fragments (
+                    fragment_id TEXT PRIMARY KEY,
+                    review_id TEXT NOT NULL REFERENCES reviews(review_id),
+                    sentiment TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    topic_id TEXT,
+                    complaint_id TEXT
+                );
+                CREATE INDEX IF NOT EXISTS fragments_by_review ON fragments(review_id);
+                CREATE INDEX IF NOT EXISTS fragments_by_topic ON fragments(topic_id);
+            """)
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=30)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
+        return db
+
+    @contextmanager
+    def transaction(self, *, write=False):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield db
+
+    @staticmethod
+    def insert(db, review: Review) -> bool:
+        published = review.published_at
+        day = published if type(published) is date else published.date()
+        cursor = db.execute(
+            """INSERT INTO reviews (review_id, published_date, payload) VALUES (?, ?, ?)
+               ON CONFLICT(review_id) DO NOTHING""",
+            (review.review_id, day.isoformat(), review.model_dump_json()),
+        )
+        return cursor.rowcount == 1
+
+    @staticmethod
+    def row(db, job_id):
+        row = db.execute("SELECT * FROM reviews WHERE review_id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise MissingJob(job_id)
+        return row
+
+    @staticmethod
+    def job(row):
+        return Job(job_id=row["review_id"], review_id=row["review_id"],
+                   status=row["status"], error=row["error"])
+
+    def submit(self, review: Review) -> Job:
+        with self.transaction(write=True) as db:
+            self.insert(db, review)
+            return self.job(self.row(db, review.review_id))
+
+    def get_job(self, job_id: str) -> Job:
+        with self.transaction() as db:
+            return self.job(self.row(db, job_id))
+
+    def list_jobs(self, status, limit, after):
+        with self.transaction() as db:
+            rows = db.execute(
+                """SELECT * FROM reviews WHERE review_id > ? AND (? IS NULL OR status = ?)
+                   ORDER BY review_id LIMIT ?""",
+                (after, status, status, limit),
+            )
+            return [self.job(row) for row in rows]
+
+    def get_review(self, job_id: str) -> Review:
+        with self.transaction() as db:
+            return Review.model_validate_json(self.row(db, job_id)["payload"])
+
+    @staticmethod
+    def fragment_rows(db, job_id):
+        return db.execute(
+            "SELECT * FROM fragments WHERE review_id = ? ORDER BY fragment_id", (job_id,)
+        ).fetchall()
+
+    @staticmethod
+    def fragments(rows):
+        return [Fragment.model_validate_json(row["payload"]) for row in rows]
+
+    @staticmethod
+    def assignments(rows):
+        return [Assignment(fragment_id=row["fragment_id"], topic_id=row["topic_id"],
+                           complaint_id=row["complaint_id"]) for row in rows]
+
+    def get_result(self, job_id: str) -> ReviewResult:
+        with self.transaction() as db:
+            if self.row(db, job_id)["status"] != "completed":
+                raise Conflict("Analysis is pending")
+            rows = self.fragment_rows(db, job_id)
+        priority = {"neutral": 0, "positive": 1, "negative": 2}
+        labels = {}
+        evidence = {}
+        for row in rows:
+            topic, sentiment = row["topic_id"], row["sentiment"]
+            if topic is None:
+                continue
+            if topic not in labels or priority[sentiment] > priority[labels[topic]]:
+                labels[topic] = sentiment
+            if sentiment == "negative":
+                evidence.setdefault(topic, []).append(row)
+        pairs = [TopicPair(topic_id=topic, sentiment=labels[topic]) for topic in sorted(labels)]
+        drafts = [
+            CaseDraft(topic_id=pair.topic_id,
+                      fragment_ids=[row["fragment_id"] for row in evidence[pair.topic_id]],
+                      complaint_ids=sorted({row["complaint_id"] for row in evidence[pair.topic_id]
+                                            if row["complaint_id"] is not None}))
+            for pair in pairs if pair.sentiment == "negative"
+        ]
+        return ReviewResult(review_id=job_id, pairs=pairs, case_drafts=drafts)
+
+    def get_fragments(self, job_id):
+        with self.transaction() as db:
+            if not self.row(db, job_id)["annotated"]:
+                raise Conflict("Annotation is pending")
+            return self.fragments(self.fragment_rows(db, job_id))
+
+    def annotate(self, job_id, fragments: list[Fragment]) -> Job:
+        with self.transaction(write=True) as db:
+            row = self.row(db, job_id)
+            if row["annotated"]:
+                if sorted(fragments, key=lambda item: item.fragment_id) == self.fragments(
+                    self.fragment_rows(db, job_id)
+                ):
+                    return self.job(row)
+                raise Conflict("Annotation already recorded")
+            if row["status"] != "queued":
+                raise Conflict("Job is not queued")
+            review = Review.model_validate_json(row["payload"])
+            if len({item.fragment_id for item in fragments}) != len(fragments):
+                raise ValueError("Duplicate fragment_id")
+            previous_end = 0
+            for item in sorted(fragments, key=lambda item: item.start):
+                if (item.review_id != job_id or item.start < previous_end
+                        or not item.start < item.end <= len(review.text)
+                        or review.text[item.start:item.end] != item.text):
+                    raise ValueError("Fragment does not match the review or overlaps")
+                previous_end = item.end
+            try:
+                db.executemany(
+                    "INSERT INTO fragments (fragment_id, review_id, sentiment, payload) VALUES (?, ?, ?, ?)",
+                    [(item.fragment_id, job_id, item.sentiment, item.model_dump_json()) for item in fragments],
+                )
+            except sqlite3.IntegrityError as exc:
+                raise Conflict("fragment_id belongs to another review") from exc
+            db.execute("UPDATE reviews SET annotated = 1, status = 'awaiting_topics' WHERE review_id = ?",
+                       (job_id,))
+            return self.job(self.row(db, job_id))
+
+    def get_assignments(self, job_id):
+        with self.transaction() as db:
+            if self.row(db, job_id)["status"] != "completed":
+                raise Conflict("Topic assignment is pending")
+            return self.assignments(self.fragment_rows(db, job_id))
+
+    def assign(self, job_id, assignments: list[Assignment]) -> Job:
+        with self.transaction(write=True) as db:
+            row = self.row(db, job_id)
+            rows = self.fragment_rows(db, job_id)
+            if row["status"] == "completed":
+                if sorted(assignments, key=lambda item: item.fragment_id) == self.assignments(rows):
+                    return self.job(row)
+                raise Conflict("Assignment already recorded")
+            if row["status"] != "awaiting_topics":
+                raise Conflict("Job is not awaiting topics")
+            sentiments = {item["fragment_id"]: item["sentiment"] for item in rows}
+            ids = {item.fragment_id for item in assignments}
+            if ids != sentiments.keys() or len(ids) != len(assignments):
+                raise ValueError("Provide exactly one assignment per fragment")
+            for item in assignments:
+                if item.complaint_id is not None and sentiments[item.fragment_id] != "negative":
+                    raise ValueError("Only negative fragments can have a complaint_id")
+            db.executemany(
+                "UPDATE fragments SET topic_id = ?, complaint_id = ? WHERE fragment_id = ?",
+                [(item.topic_id, item.complaint_id, item.fragment_id) for item in assignments],
+            )
+            db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
+            return self.job(self.row(db, job_id))
+
+    def fail(self, job_id, error):
+        with self.transaction(write=True) as db:
+            row = self.row(db, job_id)
+            if row["status"] == "failed" and row["error"] == error:
+                return self.job(row)
+            if row["status"] not in ("queued", "awaiting_topics"):
+                raise Conflict("Job has already finished")
+            db.execute("UPDATE reviews SET status = 'failed', error = ? WHERE review_id = ?", (error, job_id))
+            return self.job(self.row(db, job_id))
+
+    def analytics(self, start: date, end: date, topic_id: str | None) -> Analytics:
+        if end < start:
+            raise ValueError("date_to must be on or after date_from")
+        try:
+            previous_start = start - timedelta(days=(end - start).days + 1)
+        except OverflowError as exc:
+            raise ValueError("Previous period falls outside the supported dates") from exc
+
+        def period(db, first, last):
+            counts = db.execute("""
+                SELECT COUNT(DISTINCT r.review_id) AS reviews,
+                       COUNT(DISTINCT CASE WHEN f.sentiment = 'positive' THEN r.review_id END) AS positive,
+                       COUNT(DISTINCT CASE WHEN f.sentiment = 'negative' THEN r.review_id END) AS negative,
+                       COUNT(DISTINCT CASE WHEN f.sentiment = 'neutral' THEN r.review_id END) AS neutral,
+                       COUNT(DISTINCT f.complaint_id) AS complaints,
+                       COUNT(DISTINCT CASE WHEN f.complaint_id IS NOT NULL THEN r.review_id END) AS affected
+                FROM reviews r
+                LEFT JOIN fragments f ON f.review_id = r.review_id
+                WHERE r.status = 'completed' AND r.published_date BETWEEN ? AND ?
+                  AND (? IS NULL OR f.topic_id = ?)
+                """, (first.isoformat(), last.isoformat(), topic_id, topic_id)).fetchone()
+            return Period(date_from=first, date_to=last, reviews=counts["reviews"],
+                          positive=counts["positive"], negative=counts["negative"],
+                          neutral=counts["neutral"], complaints=counts["complaints"],
+                          complaint_share=counts["affected"] / counts["reviews"] if counts["reviews"] else None)
+
+        with self.transaction() as db:
+            selected = period(db, start, end)
+            previous = period(db, previous_start, start - timedelta(days=1))
+        share_change = None
+        if selected.complaint_share is not None and previous.complaint_share is not None:
+            share_change = selected.complaint_share - previous.complaint_share
+        return Analytics(selected=selected, previous=previous, change=Change(
+            complaints=selected.complaints - previous.complaints, complaint_share=share_change,
+        ))
+
+
+def default_store() -> Store:
+    return Store(os.environ.get("ISFEED_DB", "reviews.sqlite3"))

@@ -1,0 +1,162 @@
+[
+  {
+    "review_id": "13046365",
+    "fragments": [
+      {
+        "start": 42,
+        "end": 79,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 81,
+        "end": 114,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13069255",
+    "fragments": [
+      {
+        "start": 65,
+        "end": 93,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 189,
+        "end": 251,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13322590",
+    "fragments": [
+      {
+        "start": 37,
+        "end": 73,
+        "sentiment": "positive"
+      },
+      {
+        "start": 258,
+        "end": 281,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13247738",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 59,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 61,
+        "end": 77,
+        "sentiment": "negative"
+      },
+      {
+        "start": 222,
+        "end": 254,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "13195378",
+    "fragments": [
+      {
+        "start": 205,
+        "end": 259,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "12892774",
+    "fragments": [
+      {
+        "start": 244,
+        "end": 257,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 102,
+        "end": 173,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13140568",
+    "fragments": [
+      {
+        "start": 23,
+        "end": 57,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 242,
+        "end": 278,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13289911",
+    "fragments": [
+      {
+        "start": 66,
+        "end": 87,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 194,
+        "end": 221,
+        "sentiment": "positive"
+      }
+    ]
+  },
+  {
+    "review_id": "13056678",
+    "fragments": [
+      {
+        "start": 0,
+        "end": 42,
+        "sentiment": "neutral"
+      },
+      {
+        "start": 44,
+        "end": 80,
+        "sentiment": "negative"
+      },
+      {
+        "start": 228,
+        "end": 242,
+        "sentiment": "negative"
+      }
+    ]
+  },
+  {
+    "review_id": "12860149",
+    "fragments": [
+      {
+        "start": 116,
+        "end": 193,
+        "sentiment": "neutral"
+      }
+    ]
+  },
+  {
+    "review_id": "13416367",
+    "fragments": [
+      {
+        "start": 226,
+        "end": 243,
+        "sentiment": "neutral"
+      }
+    ]
+  }
+]

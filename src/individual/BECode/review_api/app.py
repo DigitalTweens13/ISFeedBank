@@ -1,0 +1,82 @@
+from contextlib import asynccontextmanager
+from datetime import date
+
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import JSONResponse
+
+from .contracts import Analytics, Assignment, Failure, Fragment, Job, Review, ReviewResult, Status
+from .store import Conflict, MissingJob, Store, default_store
+
+
+def create_app(store: Store | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.store = store if store is not None else default_store()
+        yield
+
+    app = FastAPI(title="ISFeedBank Reviews API", version="1.0.0", lifespan=lifespan)
+
+    @app.exception_handler(MissingJob)
+    async def missing_job(request, exc):
+        return JSONResponse(status_code=404, content={"detail": "Job not found"})
+
+    @app.exception_handler(Conflict)
+    async def conflict(request, exc):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    @app.exception_handler(ValueError)
+    async def invalid_result(request, exc):
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    result_errors = {404: {"description": "Job not found"}, 409: {"description": "Invalid job state"}}
+
+    @app.post("/api/v1/reviews", status_code=202, tags=["Reviews"])
+    def submit(review: Review, request: Request) -> Job:
+        return request.app.state.store.submit(review)
+
+    @app.get("/api/v1/jobs", tags=["Jobs"])
+    def list_jobs(request: Request, status: Status | None = None,
+                  limit: int = Query(100, ge=1, le=500), after: str = "") -> list[Job]:
+        return request.app.state.store.list_jobs(status, limit, after)
+
+    @app.get("/api/v1/jobs/{job_id}", tags=["Jobs"], responses={404: result_errors[404]})
+    def get_job(job_id: str, request: Request) -> Job:
+        return request.app.state.store.get_job(job_id)
+
+    @app.get("/api/v1/jobs/{job_id}/review", tags=["ML"], responses={404: result_errors[404]})
+    def get_review(job_id: str, request: Request) -> Review:
+        return request.app.state.store.get_review(job_id)
+
+    @app.put("/api/v1/jobs/{job_id}/fragments", tags=["ML"], responses=result_errors)
+    def put_fragments(job_id: str, fragments: list[Fragment], request: Request) -> Job:
+        return request.app.state.store.annotate(job_id, fragments)
+
+    @app.get("/api/v1/jobs/{job_id}/fragments", tags=["ML"], responses=result_errors)
+    def get_fragments(job_id: str, request: Request) -> list[Fragment]:
+        return request.app.state.store.get_fragments(job_id)
+
+    @app.put("/api/v1/jobs/{job_id}/assignments", tags=["ML"], responses=result_errors)
+    def put_assignments(job_id: str, assignments: list[Assignment], request: Request) -> Job:
+        return request.app.state.store.assign(job_id, assignments)
+
+    @app.get("/api/v1/jobs/{job_id}/assignments", tags=["ML"], responses=result_errors)
+    def get_assignments(job_id: str, request: Request) -> list[Assignment]:
+        return request.app.state.store.get_assignments(job_id)
+
+    @app.put("/api/v1/jobs/{job_id}/failure", tags=["Jobs"], responses=result_errors)
+    def put_failure(job_id: str, failure: Failure, request: Request) -> Job:
+        return request.app.state.store.fail(job_id, failure.error)
+
+    @app.get("/api/v1/jobs/{job_id}/result", tags=["Jobs"], responses=result_errors)
+    def get_result(job_id: str, request: Request) -> ReviewResult:
+        return request.app.state.store.get_result(job_id)
+
+    @app.get("/api/v1/analytics/dashboard", tags=["Analytics"])
+    def dashboard(request: Request, date_from: date, date_to: date,
+                  topic_id: str | None = Query(None, min_length=1)) -> Analytics:
+        return request.app.state.store.analytics(date_from, date_to, topic_id)
+
+    return app
+
+
+app = create_app()

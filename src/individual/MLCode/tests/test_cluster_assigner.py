@@ -109,6 +109,14 @@ class ClusterAssignerTest(unittest.TestCase):
             assigner.assign(np.zeros((1, DIM + 1), dtype=np.float32))
 
 
+    def test_nonfinite_input_and_score_rejected(self) -> None:
+        assigner = ClusterAssigner(FixedStrategy(1, float("nan")), self.catalog)
+        with self.assertRaises(ValueError):
+            assigner.assign(np.full((1, DIM), np.inf, dtype=np.float32))
+        with self.assertRaises(ValueError):
+            assigner.assign(self.catalog.centroids[:1])
+
+
 class StrategyRegistryTest(unittest.TestCase):
     def test_create_by_name(self) -> None:
         registry = StrategyRegistry()
