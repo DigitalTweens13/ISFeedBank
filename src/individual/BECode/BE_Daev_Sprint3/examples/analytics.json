@@ -1,0 +1,26 @@
+{
+  "selected": {
+    "date_from": "2026-06-20",
+    "date_to": "2026-06-20",
+    "reviews": 1,
+    "positive": 1,
+    "negative": 1,
+    "neutral": 0,
+    "complaints": 1,
+    "complaint_share": 1.0
+  },
+  "previous": {
+    "date_from": "2026-06-19",
+    "date_to": "2026-06-19",
+    "reviews": 1,
+    "positive": 1,
+    "negative": 0,
+    "neutral": 0,
+    "complaints": 0,
+    "complaint_share": 0.0
+  },
+  "change": {
+    "complaints": 1,
+    "complaint_share": 1.0
+  }
+}
