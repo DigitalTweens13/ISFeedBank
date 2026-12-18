@@ -1,0 +1,26 @@
+# RabbitMQ для ИС управления обратной связью.
+#   Запуск:      docker compose up -d
+#   Панель:      http://localhost:15672   (логин feedback / пароль feedback)
+#   Остановка:   docker compose down          (данные сохраняются в томе)
+#   Сброс всего: docker compose down -v
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: feedback-rabbitmq
+    hostname: feedback-rabbitmq        # постоянное имя узла — данные переживают перезапуск
+    ports:
+      - "127.0.0.1:5672:5672"                    # AMQP
+      - "127.0.0.1:15672:15672"                  # веб-панель
+    environment:
+      RABBITMQ_DEFAULT_USER: feedback
+      RABBITMQ_DEFAULT_PASS: feedback
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  rabbitmq-data:
