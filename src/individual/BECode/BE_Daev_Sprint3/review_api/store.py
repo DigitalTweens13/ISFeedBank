@@ -21,6 +21,7 @@ class Store:
         self.path = path
         with closing(self.connect()) as db:
             db.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS reviews (
                     review_id TEXT PRIMARY KEY,
                     published_date TEXT NOT NULL,
@@ -43,13 +44,38 @@ class Store:
                     fragment_id TEXT PRIMARY KEY,
                     review_id TEXT NOT NULL REFERENCES reviews(review_id),
                     sentiment TEXT NOT NULL,
-                    payload TEXT NOT NULL,
-                    topic_id TEXT,
-                    complaint_id TEXT
+                    payload TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS fragments_by_review ON fragments(review_id);
-                CREATE INDEX IF NOT EXISTS fragments_by_topic ON fragments(topic_id);
+                CREATE TABLE IF NOT EXISTS fragment_topic (
+                    fragment_id TEXT NOT NULL REFERENCES fragments(fragment_id),
+                    topic_id TEXT,
+                    complaint_id TEXT,
+                    PRIMARY KEY (fragment_id, topic_id)
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS one_unassigned_topic
+                    ON fragment_topic(fragment_id) WHERE topic_id IS NULL;
+                CREATE TABLE IF NOT EXISTS review_topic (
+                    review_id TEXT NOT NULL REFERENCES reviews(review_id),
+                    topic_id TEXT NOT NULL,
+                    sentiment TEXT NOT NULL CHECK (sentiment IN ('negative', 'positive', 'neutral')),
+                    PRIMARY KEY (review_id, topic_id)
+                );
             """)
+            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+                # Legacy databases stored one assignment directly on each fragment.
+                # Keep the old columns intact, but never read them after this migration.
+                if "topic_id" in {row["name"] for row in db.execute("PRAGMA table_info(fragments)")}:
+                    db.execute("""
+                        INSERT INTO fragment_topic(fragment_id, topic_id, complaint_id)
+                        SELECT f.fragment_id, f.topic_id, f.complaint_id
+                        FROM fragments f JOIN reviews r USING (review_id)
+                        WHERE r.status = 'completed'
+                    """)
+                    for (job_id,) in db.execute("SELECT review_id FROM reviews WHERE status = 'completed'"):
+                        self.save_review_topics(db, job_id)
+                db.execute("PRAGMA user_version = 1")
+            db.commit()
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -119,27 +145,41 @@ class Store:
         return [Fragment.model_validate_json(row["payload"]) for row in rows]
 
     @staticmethod
-    def assignments(rows):
-        return [Assignment(fragment_id=row["fragment_id"], topic_id=row["topic_id"],
-                           complaint_id=row["complaint_id"]) for row in rows]
+    def assignments(db, job_id):
+        return [Assignment(**row) for row in db.execute("""
+            SELECT a.fragment_id, a.topic_id, a.complaint_id
+            FROM fragments f JOIN fragment_topic a USING (fragment_id)
+            WHERE f.review_id = ? ORDER BY a.fragment_id, a.topic_id
+        """, (job_id,))]
+
+    @staticmethod
+    def save_review_topics(db, job_id):
+        db.execute("""
+            INSERT INTO review_topic(review_id, topic_id, sentiment)
+            SELECT f.review_id, a.topic_id,
+                   CASE WHEN MAX(f.sentiment = 'negative') THEN 'negative'
+                        WHEN MAX(f.sentiment = 'positive') THEN 'positive'
+                        ELSE 'neutral' END
+            FROM fragments f JOIN fragment_topic a USING (fragment_id)
+            WHERE f.review_id = ? AND a.topic_id IS NOT NULL
+            GROUP BY f.review_id, a.topic_id
+        """, (job_id,))
 
     def get_result(self, job_id: str) -> ReviewResult:
         with self.transaction() as db:
             if self.row(db, job_id)["status"] != "completed":
                 raise Conflict("Analysis is pending")
-            rows = self.fragment_rows(db, job_id)
-        priority = {"neutral": 0, "positive": 1, "negative": 2}
-        labels = {}
-        evidence = {}
-        for row in rows:
-            topic, sentiment = row["topic_id"], row["sentiment"]
-            if topic is None:
-                continue
-            if topic not in labels or priority[sentiment] > priority[labels[topic]]:
-                labels[topic] = sentiment
-            if sentiment == "negative":
-                evidence.setdefault(topic, []).append(row)
-        pairs = [TopicPair(topic_id=topic, sentiment=labels[topic]) for topic in sorted(labels)]
+            pairs = [TopicPair(**row) for row in db.execute("""
+                SELECT topic_id, sentiment FROM review_topic WHERE review_id = ? ORDER BY topic_id
+            """, (job_id,))]
+            evidence = {}
+            for row in db.execute("""
+                SELECT a.fragment_id, a.topic_id, a.complaint_id
+                FROM fragments f JOIN fragment_topic a USING (fragment_id)
+                WHERE f.review_id = ? AND f.sentiment = 'negative' AND a.topic_id IS NOT NULL
+                ORDER BY a.fragment_id
+            """, (job_id,)):
+                evidence.setdefault(row["topic_id"], []).append(row)
         drafts = [
             CaseDraft(topic_id=pair.topic_id,
                       fragment_ids=[row["fragment_id"] for row in evidence[pair.topic_id]],
@@ -169,13 +209,10 @@ class Store:
             review = Review.model_validate_json(row["payload"])
             if len({item.fragment_id for item in fragments}) != len(fragments):
                 raise ValueError("Duplicate fragment_id")
-            previous_end = 0
-            for item in sorted(fragments, key=lambda item: item.start):
-                if (item.review_id != job_id or item.start < previous_end
-                        or not item.start < item.end <= len(review.text)
+            for item in fragments:
+                if (item.review_id != job_id or not 0 <= item.start < item.end <= len(review.text)
                         or review.text[item.start:item.end] != item.text):
-                    raise ValueError("Fragment does not match the review or overlaps")
-                previous_end = item.end
+                    raise ValueError("Fragment does not match the review")
             try:
                 db.executemany(
                     "INSERT INTO fragments (fragment_id, review_id, sentiment, payload) VALUES (?, ?, ?, ?)",
@@ -191,29 +228,36 @@ class Store:
         with self.transaction() as db:
             if self.row(db, job_id)["status"] != "completed":
                 raise Conflict("Topic assignment is pending")
-            return self.assignments(self.fragment_rows(db, job_id))
+            return self.assignments(db, job_id)
 
     def assign(self, job_id, assignments: list[Assignment]) -> Job:
         with self.transaction(write=True) as db:
             row = self.row(db, job_id)
-            rows = self.fragment_rows(db, job_id)
             if row["status"] == "completed":
-                if sorted(assignments, key=lambda item: item.fragment_id) == self.assignments(rows):
+                ordered = sorted(assignments, key=lambda item: (item.fragment_id, item.topic_id or ""))
+                if ordered == self.assignments(db, job_id):
                     return self.job(row)
                 raise Conflict("Assignment already recorded")
             if row["status"] != "awaiting_topics":
                 raise Conflict("Job is not awaiting topics")
-            sentiments = {item["fragment_id"]: item["sentiment"] for item in rows}
-            ids = {item.fragment_id for item in assignments}
-            if ids != sentiments.keys() or len(ids) != len(assignments):
-                raise ValueError("Provide exactly one assignment per fragment")
+            sentiments = {item["fragment_id"]: item["sentiment"] for item in self.fragment_rows(db, job_id)}
+            if {item.fragment_id for item in assignments} != sentiments.keys():
+                raise ValueError("Provide assignments for all and only the job's fragments")
+            topics = {}
             for item in assignments:
+                seen = topics.setdefault(item.fragment_id, set())
+                if item.topic_id in seen:
+                    raise ValueError("Duplicate fragment_id and topic_id")
+                if seen and (item.topic_id is None or None in seen):
+                    raise ValueError("A null topic_id must be the fragment's only assignment")
+                seen.add(item.topic_id)
                 if item.complaint_id is not None and sentiments[item.fragment_id] != "negative":
                     raise ValueError("Only negative fragments can have a complaint_id")
             db.executemany(
-                "UPDATE fragments SET topic_id = ?, complaint_id = ? WHERE fragment_id = ?",
-                [(item.topic_id, item.complaint_id, item.fragment_id) for item in assignments],
+                "INSERT INTO fragment_topic(fragment_id, topic_id, complaint_id) VALUES (?, ?, ?)",
+                [(item.fragment_id, item.topic_id, item.complaint_id) for item in assignments],
             )
+            self.save_review_topics(db, job_id)
             db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
             self.stage_case_events(db, job_id)
             return self.job(self.row(db, job_id))
@@ -224,9 +268,9 @@ class Store:
         # sentiment for its topic, exactly as in get_result(). Keep the original
         # ID and timestamp across redeliveries and publisher restarts.
         topics = db.execute("""
-            SELECT DISTINCT f.topic_id
-            FROM fragments AS f JOIN labeling_outbox USING (review_id)
-            WHERE f.review_id = ? AND f.sentiment = 'negative' AND f.topic_id IS NOT NULL
+            SELECT t.topic_id
+            FROM review_topic AS t JOIN labeling_outbox USING (review_id)
+            WHERE t.review_id = ? AND t.sentiment = 'negative'
         """, (job_id,)).fetchall()
         occurred_at = datetime.now(timezone.utc).isoformat()
         db.executemany("""
@@ -272,15 +316,17 @@ class Store:
         def period(db, first, last):
             counts = db.execute("""
                 SELECT COUNT(DISTINCT r.review_id) AS reviews,
-                       COUNT(DISTINCT CASE WHEN f.sentiment = 'positive' THEN r.review_id END) AS positive,
-                       COUNT(DISTINCT CASE WHEN f.sentiment = 'negative' THEN r.review_id END) AS negative,
-                       COUNT(DISTINCT CASE WHEN f.sentiment = 'neutral' THEN r.review_id END) AS neutral,
-                       COUNT(DISTINCT f.complaint_id) AS complaints,
-                       COUNT(DISTINCT CASE WHEN f.complaint_id IS NOT NULL THEN r.review_id END) AS affected
+                       COUNT(DISTINCT CASE WHEN t.sentiment = 'positive' THEN r.review_id END) AS positive,
+                       COUNT(DISTINCT CASE WHEN t.sentiment = 'negative' THEN r.review_id END) AS negative,
+                       COUNT(DISTINCT CASE WHEN t.sentiment = 'neutral' THEN r.review_id END) AS neutral,
+                       COUNT(DISTINCT a.complaint_id) AS complaints,
+                       COUNT(DISTINCT CASE WHEN a.complaint_id IS NOT NULL THEN r.review_id END) AS affected
                 FROM reviews r
                 LEFT JOIN fragments f ON f.review_id = r.review_id
+                LEFT JOIN fragment_topic a ON a.fragment_id = f.fragment_id
+                LEFT JOIN review_topic t ON t.review_id = r.review_id AND t.topic_id = a.topic_id
                 WHERE r.status = 'completed' AND r.published_date BETWEEN ? AND ?
-                  AND (? IS NULL OR f.topic_id = ?)
+                  AND (? IS NULL OR t.topic_id = ?)
                 """, (first.isoformat(), last.isoformat(), topic_id, topic_id)).fetchone()
             return Period(date_from=first, date_to=last, reviews=counts["reviews"],
                           positive=counts["positive"], negative=counts["negative"],

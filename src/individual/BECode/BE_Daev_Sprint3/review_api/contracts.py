@@ -24,8 +24,8 @@ class Review(Contract):
 class Fragment(Contract):
     review_id: Identifier
     fragment_id: Identifier
-    start: int = Field(ge=0)
-    end: int = Field(gt=0)
+    start: int = Field(ge=0, strict=True)
+    end: int = Field(gt=0, strict=True)
     text: Annotated[str, Field(min_length=1)]
     sentiment: Sentiment
 

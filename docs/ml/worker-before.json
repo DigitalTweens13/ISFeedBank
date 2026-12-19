@@ -1,0 +1,61 @@
+{
+  "model": "LegacyModels",
+  "threads": 4,
+  "versions": {
+    "torch": "2.7.1+cpu",
+    "transformers": "4.57.6",
+    "numpy": "2.5.5"
+  },
+  "sha256": {
+    "packet": "29eb0aa23456f4440085b1ea46548933de11b64e3abf6ca539ff16904ba4cbe3",
+    "worksheet": "e41a1a4b9e737c1bb70de461658c293cced93f197428d20633598b54e16a4b08",
+    "reference": "5a0a081bbf2fa7a440aeb2c248f376eb2f161f203e3802acc2c29d934ee9fc78",
+    "manifest": "bbcfc62ab58dd69a416454f6d40d69b48f866eb0a55e28568ec7e25bb9f30ce7"
+  },
+  "seconds_250": 82.19544766499894,
+  "all": {
+    "reviews": 150,
+    "topic_f1": 0.7964376590330788,
+    "gold_pairs": 388,
+    "predicted_pairs": 398,
+    "sentiment_accuracy": 0.549520766773163,
+    "correct_sentiment_pairs": 172,
+    "matched_topic_pairs": 313,
+    "negative_recall": 0.5672514619883041,
+    "gold_negative_pairs": 171,
+    "detected_negative_pairs": 97,
+    "missed_negative_topics": 40,
+    "negative_precision": 0.4092827004219409,
+    "predicted_negative_pairs": 237
+  },
+  "main": {
+    "reviews": 120,
+    "topic_f1": 0.7879746835443038,
+    "gold_pairs": 316,
+    "predicted_pairs": 316,
+    "sentiment_accuracy": 0.5381526104417671,
+    "correct_sentiment_pairs": 134,
+    "matched_topic_pairs": 249,
+    "negative_recall": 0.5433070866141733,
+    "gold_negative_pairs": 127,
+    "detected_negative_pairs": 69,
+    "missed_negative_topics": 34,
+    "negative_precision": 0.38333333333333336,
+    "predicted_negative_pairs": 180
+  },
+  "challenge": {
+    "reviews": 30,
+    "topic_f1": 0.8311688311688312,
+    "gold_pairs": 72,
+    "predicted_pairs": 82,
+    "sentiment_accuracy": 0.59375,
+    "correct_sentiment_pairs": 38,
+    "matched_topic_pairs": 64,
+    "negative_recall": 0.6363636363636364,
+    "gold_negative_pairs": 44,
+    "detected_negative_pairs": 28,
+    "missed_negative_topics": 6,
+    "negative_precision": 0.49122807017543857,
+    "predicted_negative_pairs": 57
+  }
+}

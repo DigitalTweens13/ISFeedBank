@@ -105,7 +105,10 @@ def exercise(client, broker, env, tmp):
 
     positive = submit("Спасибо за удобное приложение!", 1)
     empty = submit("...", 3)
-    dispatch(2)
+    shared = submit("Удобная карта и выгодный вклад.", 5)
+    fee = submit("Перевод прошёл быстро. Комиссию списали дважды.", 4)
+    dispatch(4)
+    open_tasks = None
     log = tmp / "worker.log"
     with log.open("w") as stream, subprocess.Popen(
         [PYTHON, "-m", "ml_worker"], cwd=ML, env=env, stdout=stream, stderr=stream
@@ -114,8 +117,14 @@ def exercise(client, broker, env, tmp):
             def finished():
                 records = log.read_text()
                 return (f"message_id={message_id} review_id={result['review_id']} redelivered=True" in records
-                        and records.count("completed review_id=") == 3)
+                        and records.count("completed review_id=") == 5)
             until(finished, worker)
+            if directory := os.environ.get("ISFEED_OPEN_PACKET"):
+                from verification.live_open import submit_open
+                expected_report = json.loads(Path(os.environ["ISFEED_ML_REPORT"]).read_text())
+                open_tasks = submit_open(client, dispatch, directory, expected_report)
+                until(lambda: log.read_text().count("completed review_id=") == 5 + len(open_tasks),
+                      worker, timeout=360)
         finally:
             if worker.poll() is None:
                 worker.send_signal(signal.SIGINT)
@@ -129,23 +138,46 @@ def exercise(client, broker, env, tmp):
     assert get(positive + "/result")["pairs"] == [{"topic_id": "108", "sentiment": "positive"}]
     assert get(empty + "/result")["pairs"] == []
     assert get(empty + "/fragments") == get(empty + "/assignments") == []
-    analytics = get("analytics/dashboard?date_from=2026-12-19&date_to=2026-12-19")["selected"]
-    assert (analytics["reviews"], analytics["positive"], analytics["negative"], analytics["complaints"]) == (3, 2, 1, 1)
+    shared_spans, shared_links, shared_result = snapshot(shared)
+    assert len(shared_spans) == 1
+    assert {a["fragment_id"] for a in shared_links} == {shared_spans[0]["fragment_id"]}
+    assert [a["topic_id"] for a in shared_links] == ["102", "106"]
+    assert shared_result["pairs"] == [dict(topic_id=t, sentiment="positive") for t in ("102", "106")]
+    fee_spans, fee_links, fee_result = snapshot(fee)
+    assert [f["sentiment"] for f in fee_spans] == ["positive", "negative"], fee_spans
+    assert [(a["topic_id"], a["complaint_id"]) for a in fee_links] == [("101", None), ("101", "1002")]
+    assert fee_result["pairs"] == [dict(topic_id="101", sentiment="negative")]
+    assert fee_result["case_drafts"] == [dict(topic_id="101", complaint_ids=["1002"],
+                                              fragment_ids=[fee_spans[1]["fragment_id"]])]
+    dashboard = "analytics/dashboard?date_from=2026-12-19&date_to=2026-12-19"
+    analytics = get(dashboard)["selected"]
+    assert (analytics["reviews"], analytics["positive"], analytics["negative"], analytics["complaints"]) == (5, 3, 2, 2)
+    transfers = get(dashboard + "&topic_id=101")["selected"]
+    assert (transfers["reviews"], transfers["positive"], transfers["negative"]) == (2, 0, 2)
     bg = broker.connect("background_worker").channel()
-    delivery = bg.basic_get("cases.events")
-    assert delivery is not None
-    SchemaValidation("cases.events").validate(delivery.message)
-    event = delivery.body
-    assert event["review_id"] == result["review_id"] and event["direction"] == "101"
     repo = InMemoryCaseRepository({"101": [OwnerCandidate("test-owner", 0)]})
     notifications = RecordingNotifyPort()
     handler = CaseEventConsumer(repo, SlaCalculator(FixedHoursSla(24)), PrimaryOwnerStrategy(),
                                 NotificationDispatcher(EmailOnlyChannel(), notifications))
-    assigned = handler.handle(event)
-    assert assigned.owner_id == "test-owner"
-    assert assigned.due_at == datetime.fromisoformat(event["occurred_at"]) + timedelta(hours=24)
-    assert handler.handle(event) is None and len(notifications.sent) == 1
-    bg.basic_ack(delivery.delivery_tag)
+    expected = {result["review_id"], fee_result["review_id"]}
+    events = []
+    for _ in range(2):
+        delivery = bg.basic_get("cases.events")
+        assert delivery is not None
+        SchemaValidation("cases.events").validate(delivery.message)
+        event = delivery.body
+        assert event["review_id"] in expected and event["direction"] == "101"
+        expected.remove(event["review_id"])
+        assigned = handler.handle(event)
+        assert assigned.owner_id == "test-owner"
+        assert assigned.due_at == datetime.fromisoformat(event["occurred_at"]) + timedelta(hours=24)
+        events.append(dict(event=event, owner=assigned.owner_id, due_at=assigned.due_at.isoformat()))
+        assert handler.handle(event) is None and len(notifications.sent) == len(events)
+        bg.basic_ack(delivery.delivery_tag)
+    open_report = None
+    if open_tasks:
+        from verification.live_open import verify_open
+        open_report = verify_open(get, bg, open_tasks, expected_report)
     assert bg.basic_get("cases.events") is None
     bg.close()
     dispatch(0)
@@ -156,10 +188,14 @@ def exercise(client, broker, env, tmp):
         "packages": {name: version(name) for name in ("torch", "transformers", "numpy", "pika", "fastapi")},
         "message_id": message_id, "redelivered": True, "result_unchanged": True,
         "fragments": fragments, "assignments": assignments, "result": result,
-        "analytics": analytics, "case_event": event, "owner": assigned.owner_id,
-        "due_at": assigned.due_at.isoformat(), "recorded_notifications": len(notifications.sent),
+        "shared": dict(fragments=shared_spans, assignments=shared_links, result=shared_result),
+        "fee": dict(fragments=fee_spans, assignments=fee_links, result=fee_result),
+        "analytics": analytics, "transfers": transfers, "events": events,
+        "recorded_notifications": len(notifications.sent),
         "queues": [asdict(q) for q in stats],
     }
+    if open_report:
+        report["open"] = open_report
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if output := os.environ.get("ISFEED_TEST_REPORT"):
         with Path(output).open("x", encoding="utf-8") as stream:

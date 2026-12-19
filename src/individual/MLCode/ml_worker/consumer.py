@@ -29,12 +29,14 @@ def analyze(client, models, task):
             or review["rating"] != task["rating"]
             or datetime.fromisoformat(review["published_at"]) != datetime.fromisoformat(task["published_at"])):
         raise InvalidTask("Stored review differs from the event")
+    assignments = None
     if job["status"] == "queued":
-        fragments = models.fragments(review)
+        fragments, assignments = models.predict(review)
         job = request(client, "PUT", path + "/fragments", json=fragments)
     if job["status"] == "awaiting_topics":
-        fragments = request(client, "GET", path + "/fragments")
-        assignments = models.assignments(job_id, fragments)
+        if assignments is None:
+            fragments = request(client, "GET", path + "/fragments")
+            assignments = models.resume(review, fragments)
         job = request(client, "PUT", path + "/assignments", json=assignments)
     if job["status"] != "completed":
         raise InvalidTask("Job cannot be processed")

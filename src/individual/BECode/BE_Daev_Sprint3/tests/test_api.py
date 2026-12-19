@@ -110,7 +110,8 @@ def test_case_outbox_failure_rolls_back_completion(client):
     assert c.get(path).json()["status"] == "awaiting_topics"
     with store.transaction() as db:
         assert db.execute("SELECT COUNT(*) FROM case_outbox").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(topic_id) FROM fragments").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM fragment_topic").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM review_topic").fetchone()[0] == 0
 
 
 def test_rest_review_only_stages_events_when_amqp_requested(client):
@@ -120,3 +121,116 @@ def test_rest_review_only_stages_events_when_amqp_requested(client):
     assert c.get(path + "/case-events").json() == []
     assert c.post("/api/v1/labeling-tasks", json=task).status_code == 202
     assert len(c.get(path + "/case-events").json()) == 2
+
+
+def test_overlapping_quotes_and_multiple_topics(client):
+    c, store = client
+    job = str(uuid4())
+    task = dict(review_id=job, text="Банк 🙁 задержал перевод", source="api_batch", rating=2,
+                published_at="2026-12-19T15:00:00Z")
+    assert c.post("/api/v1/labeling-tasks", json=task).status_code == 202
+    path = f"/api/v1/jobs/{job}"
+
+    def quote(key, start, end, sentiment):
+        return dict(review_id=job, fragment_id=key, start=start, end=end,
+                    text=task["text"][start:end], sentiment=sentiment)
+
+    fragments = [quote("a", 0, 15, "negative"), quote("b", 7, 23, "positive"),
+                 quote("c", 7, 23, "neutral")]
+    for bad in (dict(start=-1), dict(start=False), dict(start=15), dict(end=24),
+                dict(review_id="wrong"), dict(text="нет"), dict(fragment_id="b")):
+        body = [dict(fragments[0], **bad), *fragments[1:]]
+        assert c.put(path + "/fragments", json=body).status_code == 422
+    for body in (fragments, fragments[::-1]):
+        assert c.put(path + "/fragments", json=body).status_code == 200
+    assert c.get(path + "/fragments").json() == fragments
+
+    def assignment(key, topic, complaint=None):
+        return dict(fragment_id=key, topic_id=topic, complaint_id=complaint)
+
+    assignments = [assignment("a", "101", "C1"), assignment("a", "102", "C2"),
+                   assignment("b", "101"), assignment("b", "103"),
+                   assignment("c", "103"), assignment("c", "104")]
+    for bad in (assignments[:-2], assignments + [assignment("unknown", "105")],
+                assignments + [assignment("a", "101", "C2")],
+                assignments + [assignment("a", None)], [assignment("a", None)] + assignments,
+                assignments + [assignment("b", "102", "C3")]):
+        assert c.put(path + "/assignments", json=bad).status_code == 422
+    for body in (assignments[::-1], assignments):
+        assert c.put(path + "/assignments", json=body).json()["status"] == "completed"
+    assert c.put(path + "/assignments", json=assignments[1:]).status_code == 409
+    assert c.get(path + "/assignments").json() == assignments
+    result = c.get(path + "/result").json()
+    expected = [("101", "negative"), ("102", "negative"), ("103", "positive"), ("104", "neutral")]
+    assert result["pairs"] == [dict(topic_id=t, sentiment=s) for t, s in expected]
+    with store.transaction() as db:
+        stored = db.execute("SELECT topic_id, sentiment FROM review_topic WHERE review_id=? ORDER BY topic_id",
+                            (job,))
+        assert [tuple(row) for row in stored] == expected
+    assert result["case_drafts"] == [
+        dict(topic_id="101", fragment_ids=["a"], complaint_ids=["C1"]),
+        dict(topic_id="102", fragment_ids=["a"], complaint_ids=["C2"]),
+    ]
+    assert [event["direction"] for event in c.get(path + "/case-events").json()] == ["101", "102"]
+    for topic, label in expected + [(None, None)]:
+        params = dict(date_from="2026-12-19", date_to="2026-12-19")
+        if topic:
+            params["topic_id"] = topic
+        selected = c.get("/api/v1/analytics/dashboard", params=params).json()["selected"]
+        assert selected["reviews"] == 1
+        assert selected["complaints"] == (2 if label is None else int(label == "negative"))
+        for sentiment in ("positive", "negative", "neutral"):
+            assert selected[sentiment] == int(label is None or label == sentiment)
+
+
+def test_migrate_old_fragment_assignments_once(tmp_path):
+    path = tmp_path / "legacy.sqlite"
+    review = fixture("review")
+    fragments = fixture("fragments")
+    assignments = fixture("assignments")
+    job = review["review_id"]
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE reviews (review_id TEXT PRIMARY KEY, published_date TEXT, payload TEXT,
+                                  status TEXT, error TEXT, annotated INTEGER);
+            CREATE TABLE fragments (fragment_id TEXT PRIMARY KEY, review_id TEXT, sentiment TEXT,
+                                    payload TEXT, topic_id TEXT, complaint_id TEXT);
+        """)
+        for key, status in [(job, "completed"), ("pending", "awaiting_topics")]:
+            db.execute("INSERT INTO reviews VALUES (?, ?, ?, ?, NULL, 1)",
+                       (key, review["published_at"], json.dumps(dict(review, review_id=key)), status))
+        for f, a in zip(fragments, assignments):
+            db.execute("INSERT INTO fragments VALUES (?, ?, ?, ?, ?, ?)",
+                       (f["fragment_id"], job, f["sentiment"], json.dumps(f), a["topic_id"], a["complaint_id"]))
+        for key, fid in ((job, "untagged"), ("pending", "pending-1")):
+            f = dict(fragments[0], review_id=key, fragment_id=fid)
+            db.execute("INSERT INTO fragments VALUES (?, ?, ?, ?, NULL, NULL)",
+                       (fid, key, f["sentiment"], json.dumps(f)))
+    db.close()
+    assignments.append(dict(fragment_id="untagged", topic_id=None, complaint_id=None))
+    for _ in range(2):
+        with TestClient(create_app(Store(path))) as c:
+            url = f"/api/v1/jobs/{job}"
+            assert c.get(url + "/assignments").json() == assignments
+            assert c.put(url + "/assignments", json=assignments[::-1]).status_code == 200
+            assert c.get(url + "/result").json()["pairs"] == [dict(topic_id="transfers", sentiment="negative")]
+            assert c.get(url + "/case-events").json() == []
+            pending = "/api/v1/jobs/pending/assignments"
+            body = [dict(fragment_id="pending-1", topic_id=topic, complaint_id=None) for topic in ("1", "2")]
+            assert c.put(pending, json=body).status_code == 200
+            assert c.get(pending).json() == body
+
+
+def test_unassigned_fragments_do_not_influence_dashboard_sentiment(client):
+    c, _ = client
+    _, path, assignments = prepare_annotation(c)
+    unassigned = [dict(a, topic_id=None) for a in assignments]
+    assert c.put(path + "/assignments", json=unassigned + [unassigned[0]]).status_code == 422
+    assert c.put(path + "/assignments", json=unassigned).status_code == 200
+    assert c.get(path + "/assignments").json() == unassigned
+    assert c.get(path + "/result").json()["pairs"] == []
+    assert c.get(path + "/case-events").json() == []
+    params = dict(date_from="2026-12-19", date_to="2026-12-19")
+    selected = c.get("/api/v1/analytics/dashboard", params=params).json()["selected"]
+    assert selected["reviews"] == 1
+    assert selected["negative"] == selected["positive"] == selected["neutral"] == 0

@@ -20,9 +20,11 @@ def pipeline(tmp_path):
     task = dict(review_id=str(uuid4()), text="Перевод не дошёл", source="api_batch",
                 rating=5, published_at="2026-12-19T13:00:00+03:00")
     models = Mock()
-    models.fragments.return_value = [dict(review_id=task["review_id"], fragment_id="f1",
+    fragments = [dict(review_id=task["review_id"], fragment_id="f1",
         text=task["text"], start=0, end=len(task["text"]), sentiment="negative")]
-    models.assignments.return_value = [dict(fragment_id="f1", topic_id="101", complaint_id="1001")]
+    assignments = [dict(fragment_id="f1", topic_id="101", complaint_id="1001")]
+    models.predict.return_value = fragments, assignments
+    models.resume.return_value = assignments
     broker = configure_project_contracts(build_feedback_broker())
     channel = broker.connect("labeling_worker").channel()
     api = broker.connect("api_backend").channel()
@@ -60,8 +62,8 @@ def test_resume_at_last_durable_step(pipeline, stage, monkeypatch):
     assert channel.drain_events() == 1
     api.basic_publish("reviews.labeling", task)
     assert channel.drain_events() == 1
-    models.fragments.assert_called_once()
-    models.assignments.assert_called_once()
+    models.predict.assert_called_once()
+    assert models.resume.call_count == int(stage == "fragments")
     assert broker.labeling_queue.stats().acked == 2
     assert len(broker.cases_queue) == 1
     assert client.get(path + "/case-events").json() == []
@@ -77,19 +79,26 @@ def test_reject_conflicting_text_and_invalid_payload(pipeline):
     api.basic_publish("reviews.labeling", {"review_id": task["review_id"], "text": task["text"]})
     assert channel.drain_events() == 1
     assert broker.labeling_queue.stats().dead_lettered == 2
-    models.fragments.assert_not_called()
+    models.predict.assert_not_called()
     assert client.get("jobs/" + task["review_id"]).json()["status"] == "queued"
 
 
-def test_repeated_failure_goes_to_dlq_without_false_completion(pipeline):
+def test_repeated_failure_goes_to_dlq_without_false_completion(pipeline, monkeypatch):
     client, models, broker, channel, api, task = pipeline
-    models.assignments.side_effect = RuntimeError("Unavailable")
+    original = client.request
+
+    def unavailable(method, url, **kwargs):
+        if method == "PUT" and url.endswith("/assignments"):
+            raise TimeoutError("API unreachable")
+        return original(method, url, **kwargs)
+
+    monkeypatch.setattr(client, "request", unavailable)
     api.basic_publish("reviews.labeling", task)
     assert channel.drain_events() == 3
     assert broker.labeling_queue.stats().dead_lettered == 1
     assert broker.labeling_queue.stats().acked == 0
     assert not len(broker.cases_queue)
-    models.fragments.assert_called_once()
+    models.predict.assert_called_once()
     assert client.get("jobs/" + task["review_id"]).json()["status"] == "awaiting_topics"
 
 
@@ -121,8 +130,8 @@ def test_confirmed_publish_before_http_mark_can_repeat_with_same_id(pipeline, mo
     assert first.body == second.body
     assert first.body["review_id"] == task["review_id"]
     assert client.get(f"jobs/{task['review_id']}/case-events").json() == []
-    models.fragments.assert_called_once()
-    models.assignments.assert_called_once()
+    models.predict.assert_called_once()
+    models.resume.assert_not_called()
 
 
 def test_restore_source_order_before_topic_inference(monkeypatch):
@@ -134,5 +143,72 @@ def test_restore_source_order_before_topic_inference(monkeypatch):
     ordered = [dict(start=i * 10, fragment_id=f"r-{i}") for i in range(1, 13)]
     infer = Mock(return_value=[{"fragments": []}])
     monkeypatch.setattr(quality_cli, "infer", infer)
-    models.assignments("r", sorted(ordered, key=lambda item: item["fragment_id"]))
+    models.resume({"review_id": "r"}, sorted(ordered, key=lambda item: item["fragment_id"]))
     infer.assert_called_once_with(models.catalog, models.encoder, ["r"], ordered)
+
+
+def test_resume_reproduces_links_only_for_matching_spans():
+    from ml_worker.models import Models
+
+    review = dict(review_id="r", text="Карта и вклад")
+    fragments = [dict(fragment_id="r:ctx:000001", start=0, end=13, text=review["text"],
+                      review_id="r", sentiment="positive")]
+    links = [dict(fragment_id="r:ctx:000001", topic_id=t, complaint_id=None) for t in ("102", "106")]
+    models = Models.__new__(Models)
+    models.predict = Mock(return_value=(fragments, links))
+    assert models.resume(review, fragments) == links
+    with pytest.raises(ValueError, match="Stored fragments"):
+        models.resume(review, [dict(fragments[0], sentiment="neutral")])
+    assert models.resume(review, []) == []
+
+
+def test_model_exception_does_not_ack_or_save_fragments(pipeline):
+    client, models, broker, channel, api, task = pipeline
+    models.predict.side_effect = RuntimeError("Inference unavailable")
+    api.basic_publish("reviews.labeling", task)
+    assert channel.drain_events() == 3
+    assert broker.labeling_queue.stats().dead_lettered == 1
+    assert broker.labeling_queue.stats().acked == 0
+    assert client.get("jobs/" + task["review_id"]).json()["status"] == "queued"
+
+
+def test_waiting_and_negation_have_opposite_polarity():
+    from ml_worker.polarity import reconcile
+
+    assert reconcile("В офисе пришлось ждать час", "neutral", "negative") == "negative"
+    assert reconcile("В офисе не пришлось ждать", "neutral", "negative") == "positive"
+    assert reconcile("Ждать не пришлось, перевод не дошёл", "neutral", "positive") == "negative"
+
+
+def test_cash_refusal_requires_withdrawal_context():
+    from ml_worker.cash import find_candidates
+
+    def windows(text):
+        return [dict(start=0, end=len(text))]
+
+    cash = "В кассе отказали в выдаче наличных"
+    other = "В отделении отказали в выдаче карты"
+    assert find_candidates(cash, windows(cash))[0]["quote"] == cash
+    assert not find_candidates(other, windows(other))
+
+
+def test_unresolved_account_block_needs_negative_evidence():
+    from ml_worker.accounts import account_rules
+    from review_annotation import spans
+
+    text = "Получил решение об отмене ареста. Арест всё ещё действует."
+    pairs = {}
+    account_rules(text, pairs, [], {spans(text)[1]: "neutral"})
+    assert not pairs
+    account_rules(text, pairs, [], {spans(text)[1]: "negative"})
+    assert pairs[106]["quote"] == text.rstrip(".")
+
+
+def test_service_refusal_preserves_customer_quote():
+    from ml_worker.service import service_rules
+    from review_annotation import spans
+
+    text = "Причину отказа назвать отказались."
+    pairs = {100: dict(topic_id=100, sentiment="neutral", quote=text)}
+    service_rules(text, pairs, {spans(text)[0]: "negative"})
+    assert pairs == {109: dict(topic_id=109, sentiment="negative", quote=text.rstrip("."))}
