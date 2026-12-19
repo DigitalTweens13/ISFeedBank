@@ -83,20 +83,43 @@ def benchmark(model, packet, worksheet, reference, manifest):
     )
 
 
+def check_improvement(before, after):
+    """Compare the same frozen inputs and enforce a strict recall floor."""
+    for field in ("sha256", "versions", "threads"):
+        if before[field] != after[field]:
+            raise ValueError(f"Different benchmark inputs: {field}")
+
+    def false_positives(report):
+        scores = report["all"]
+        return scores["predicted_negative_pairs"] - scores["detected_negative_pairs"]
+
+    for split in ("all", "main", "challenge"):
+        scores = after[split]
+        if 100 * scores["detected_negative_pairs"] <= 85 * scores["gold_negative_pairs"]:
+            raise ValueError(f"Negative recall must exceed 85% on {split}")
+    if false_positives(after) >= false_positives(before):
+        raise ValueError("False positives did not decrease")
+
+
 def main():
-    from ml_worker.models import LegacyModels, Models
+    from ml_worker.models import ContextModels, LegacyModels, Models
 
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("packet", "worksheet", "reference", "manifest", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--legacy", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--legacy", action="store_true", help="Pre-context worker")
+    modes.add_argument("--context", action="store_true", help="Contextual worker before topic disambiguation")
+    parser.add_argument("--compare-to", type=Path, help="Require fewer false positives and recall above 85%%")
     args = parser.parse_args()
-    model = LegacyModels() if args.legacy else Models()
+    model = LegacyModels() if args.legacy else ContextModels() if args.context else Models()
     report = benchmark(model, args.packet, args.worksheet, args.reference, args.manifest)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
     print(report["all"])
+    if args.compare_to:
+        check_improvement(json.loads(args.compare_to.read_text()), report)
 
 
 if __name__ == "__main__":

@@ -12,43 +12,43 @@
     "reference": "5a0a081bbf2fa7a440aeb2c248f376eb2f161f203e3802acc2c29d934ee9fc78",
     "manifest": "bbcfc62ab58dd69a416454f6d40d69b48f866eb0a55e28568ec7e25bb9f30ce7"
   },
-  "pairs_sha256": "8d9df05655115538c4f80dc380ed982e3638567f58fe052bbfbf6472e0e4ddae",
-  "seconds_250": 43.519228821998695,
+  "pairs_sha256": "c7288b0ec4d8aa05d20140ef88807ec82f10f5ae00dcd59dfc8dee977fc89295",
+  "seconds_250": 43.29882162400099,
   "all": {
     "reviews": 150,
-    "topic_f1": 0.8380952380952381,
+    "topic_f1": 0.8648648648648649,
     "gold_pairs": 388,
-    "predicted_pairs": 452,
-    "sentiment_accuracy": 0.8267045454545454,
-    "correct_sentiment_pairs": 291,
+    "predicted_pairs": 426,
+    "sentiment_accuracy": 0.84375,
+    "correct_sentiment_pairs": 297,
     "matched_topic_pairs": 352,
-    "negative_recall": 0.8771929824561403,
+    "negative_recall": 0.8888888888888888,
     "gold_negative_pairs": 171,
-    "detected_negative_pairs": 150,
+    "detected_negative_pairs": 152,
     "missed_negative_topics": 11,
-    "negative_precision": 0.7075471698113207,
-    "predicted_negative_pairs": 212
+    "negative_precision": 0.8260869565217391,
+    "predicted_negative_pairs": 184
   },
   "main": {
     "reviews": 120,
-    "topic_f1": 0.8414814814814815,
+    "topic_f1": 0.8738461538461538,
     "gold_pairs": 316,
-    "predicted_pairs": 359,
-    "sentiment_accuracy": 0.8063380281690141,
-    "correct_sentiment_pairs": 229,
+    "predicted_pairs": 334,
+    "sentiment_accuracy": 0.8274647887323944,
+    "correct_sentiment_pairs": 235,
     "matched_topic_pairs": 284,
-    "negative_recall": 0.8582677165354331,
+    "negative_recall": 0.8740157480314961,
     "gold_negative_pairs": 127,
-    "detected_negative_pairs": 109,
+    "detected_negative_pairs": 111,
     "missed_negative_topics": 8,
-    "negative_precision": 0.7124183006535948,
-    "predicted_negative_pairs": 153
+    "negative_precision": 0.8809523809523809,
+    "predicted_negative_pairs": 126
   },
   "challenge": {
     "reviews": 30,
-    "topic_f1": 0.8242424242424242,
+    "topic_f1": 0.8292682926829268,
     "gold_pairs": 72,
-    "predicted_pairs": 93,
+    "predicted_pairs": 92,
     "sentiment_accuracy": 0.9117647058823529,
     "correct_sentiment_pairs": 62,
     "matched_topic_pairs": 68,
@@ -56,8 +56,7 @@
     "gold_negative_pairs": 44,
     "detected_negative_pairs": 41,
     "missed_negative_topics": 3,
-    "negative_precision": 0.6949152542372882,
-    "predicted_negative_pairs": 59
-  },
-  "first_run_seconds_250": 43.61773635699865
+    "negative_precision": 0.7068965517241379,
+    "predicted_negative_pairs": 58
+  }
 }

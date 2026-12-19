@@ -7,29 +7,29 @@
     "pika": "1.5.2",
     "fastapi": "0.168.3"
   },
-  "message_id": "db6b427bcf144c099bc8b21e40c25361",
+  "message_id": "fdb30719af5c492ca88bc92080c904ee",
   "redelivered": true,
   "result_unchanged": true,
   "fragments": [
     {
-      "review_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4",
-      "fragment_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000001",
+      "review_id": "7604128c-70d9-4e96-821e-8e227501ed79",
+      "fragment_id": "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000001",
       "start": 0,
       "end": 29,
       "text": "Спасибо за удобное приложение",
       "sentiment": "positive"
     },
     {
-      "review_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4",
-      "fragment_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000002",
+      "review_id": "7604128c-70d9-4e96-821e-8e227501ed79",
+      "fragment_id": "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000002",
       "start": 31,
       "end": 47,
       "text": "Перевод не дошёл",
       "sentiment": "negative"
     },
     {
-      "review_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4",
-      "fragment_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000003",
+      "review_id": "7604128c-70d9-4e96-821e-8e227501ed79",
+      "fragment_id": "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000003",
       "start": 49,
       "end": 63,
       "text": "Верните деньги",
@@ -38,23 +38,23 @@
   ],
   "assignments": [
     {
-      "fragment_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000001",
+      "fragment_id": "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000001",
       "topic_id": "108",
       "complaint_id": null
     },
     {
-      "fragment_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000002",
+      "fragment_id": "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000002",
       "topic_id": "101",
       "complaint_id": "1001"
     },
     {
-      "fragment_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000003",
+      "fragment_id": "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000003",
       "topic_id": null,
       "complaint_id": null
     }
   ],
   "result": {
-    "review_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4",
+    "review_id": "7604128c-70d9-4e96-821e-8e227501ed79",
     "pairs": [
       {
         "topic_id": "101",
@@ -69,7 +69,7 @@
       {
         "topic_id": "101",
         "fragment_ids": [
-          "59486824-a89c-4cf1-ad1d-7f7c7958abc4:ctx:000002"
+          "7604128c-70d9-4e96-821e-8e227501ed79:ctx2:000002"
         ],
         "complaint_ids": [
           "1001"
@@ -80,8 +80,8 @@
   "shared": {
     "fragments": [
       {
-        "review_id": "1bb7740f-55a3-48e6-a53b-af4153486e3b",
-        "fragment_id": "1bb7740f-55a3-48e6-a53b-af4153486e3b:ctx:000001",
+        "review_id": "3e016c68-61bb-4934-91e4-3fcffdedfc33",
+        "fragment_id": "3e016c68-61bb-4934-91e4-3fcffdedfc33:ctx2:000001",
         "start": 0,
         "end": 30,
         "text": "Удобная карта и выгодный вклад",
@@ -90,18 +90,18 @@
     ],
     "assignments": [
       {
-        "fragment_id": "1bb7740f-55a3-48e6-a53b-af4153486e3b:ctx:000001",
+        "fragment_id": "3e016c68-61bb-4934-91e4-3fcffdedfc33:ctx2:000001",
         "topic_id": "102",
         "complaint_id": null
       },
       {
-        "fragment_id": "1bb7740f-55a3-48e6-a53b-af4153486e3b:ctx:000001",
+        "fragment_id": "3e016c68-61bb-4934-91e4-3fcffdedfc33:ctx2:000001",
         "topic_id": "106",
         "complaint_id": null
       }
     ],
     "result": {
-      "review_id": "1bb7740f-55a3-48e6-a53b-af4153486e3b",
+      "review_id": "3e016c68-61bb-4934-91e4-3fcffdedfc33",
       "pairs": [
         {
           "topic_id": "102",
@@ -118,16 +118,16 @@
   "fee": {
     "fragments": [
       {
-        "review_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7",
-        "fragment_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7:ctx:000001",
+        "review_id": "688c9129-f0ac-485e-b134-d47780e45af3",
+        "fragment_id": "688c9129-f0ac-485e-b134-d47780e45af3:ctx2:000001",
         "start": 0,
         "end": 21,
         "text": "Перевод прошёл быстро",
         "sentiment": "positive"
       },
       {
-        "review_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7",
-        "fragment_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7:ctx:000002",
+        "review_id": "688c9129-f0ac-485e-b134-d47780e45af3",
+        "fragment_id": "688c9129-f0ac-485e-b134-d47780e45af3:ctx2:000002",
         "start": 23,
         "end": 46,
         "text": "Комиссию списали дважды",
@@ -136,18 +136,18 @@
     ],
     "assignments": [
       {
-        "fragment_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7:ctx:000001",
+        "fragment_id": "688c9129-f0ac-485e-b134-d47780e45af3:ctx2:000001",
         "topic_id": "101",
         "complaint_id": null
       },
       {
-        "fragment_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7:ctx:000002",
+        "fragment_id": "688c9129-f0ac-485e-b134-d47780e45af3:ctx2:000002",
         "topic_id": "101",
         "complaint_id": "1002"
       }
     ],
     "result": {
-      "review_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7",
+      "review_id": "688c9129-f0ac-485e-b134-d47780e45af3",
       "pairs": [
         {
           "topic_id": "101",
@@ -158,7 +158,7 @@
         {
           "topic_id": "101",
           "fragment_ids": [
-            "2d349040-6ccf-4142-9ce1-03b8fa299cc7:ctx:000002"
+            "688c9129-f0ac-485e-b134-d47780e45af3:ctx2:000002"
           ],
           "complaint_ids": [
             "1002"
@@ -191,24 +191,24 @@
     {
       "event": {
         "event_type": "case_created",
-        "case_id": "ad89bdfe-4670-52c5-b991-2e916d6a51f9",
-        "review_id": "59486824-a89c-4cf1-ad1d-7f7c7958abc4",
-        "occurred_at": "2026-12-19T16:40:37.718303+00:00",
+        "case_id": "908a5c8f-1524-541b-8b69-09119ae3fa51",
+        "review_id": "7604128c-70d9-4e96-821e-8e227501ed79",
+        "occurred_at": "2026-12-19T16:50:58.954720+00:00",
         "direction": "101"
       },
       "owner": "test-owner",
-      "due_at": "2026-12-20T16:40:37.718303+00:00"
+      "due_at": "2026-12-20T16:50:58.954720+00:00"
     },
     {
       "event": {
         "event_type": "case_created",
-        "case_id": "adcc36f6-ce1e-51bb-8b8e-c5410d3c2fae",
-        "review_id": "2d349040-6ccf-4142-9ce1-03b8fa299cc7",
-        "occurred_at": "2026-12-19T16:40:44.724278+00:00",
+        "case_id": "eda5a0d9-c583-574e-af44-099216804432",
+        "review_id": "688c9129-f0ac-485e-b134-d47780e45af3",
+        "occurred_at": "2026-12-19T16:51:06.036276+00:00",
         "direction": "101"
       },
       "owner": "test-owner",
-      "due_at": "2026-12-20T16:40:44.724278+00:00"
+      "due_at": "2026-12-20T16:51:06.036276+00:00"
     }
   ],
   "recorded_notifications": 2,
@@ -237,23 +237,23 @@
   "open": {
     "reviews": 150,
     "fragments": 1672,
-    "assignments": 1729,
-    "reviews_with_shared_spans": 44,
-    "pairs": 452,
-    "pairs_sha256": "8d9df05655115538c4f80dc380ed982e3638567f58fe052bbfbf6472e0e4ddae",
+    "assignments": 1725,
+    "reviews_with_shared_spans": 41,
+    "pairs": 426,
+    "pairs_sha256": "c7288b0ec4d8aa05d20140ef88807ec82f10f5ae00dcd59dfc8dee977fc89295",
     "matches_offline": true,
     "analytics": {
       "date_from": "2026-12-18",
       "date_to": "2026-12-18",
       "reviews": 150,
-      "positive": 60,
-      "negative": 85,
-      "neutral": 62,
+      "positive": 61,
+      "negative": 84,
+      "neutral": 63,
       "complaints": 4,
       "complaint_share": 0.08666666666666667
     },
-    "events": 212,
-    "assignments_bg": 212,
-    "recorded_notifications": 212
+    "events": 184,
+    "assignments_bg": 184,
+    "recorded_notifications": 184
   }
 }

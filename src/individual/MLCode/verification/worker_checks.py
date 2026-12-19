@@ -151,9 +151,9 @@ def test_resume_reproduces_links_only_for_matching_spans():
     from ml_worker.models import Models
 
     review = dict(review_id="r", text="Карта и вклад")
-    fragments = [dict(fragment_id="r:ctx:000001", start=0, end=13, text=review["text"],
+    fragments = [dict(fragment_id="r:ctx2:000001", start=0, end=13, text=review["text"],
                       review_id="r", sentiment="positive")]
-    links = [dict(fragment_id="r:ctx:000001", topic_id=t, complaint_id=None) for t in ("102", "106")]
+    links = [dict(fragment_id="r:ctx2:000001", topic_id=t, complaint_id=None) for t in ("102", "106")]
     models = Models.__new__(Models)
     models.predict = Mock(return_value=(fragments, links))
     assert models.resume(review, fragments) == links
@@ -212,3 +212,83 @@ def test_service_refusal_preserves_customer_quote():
     pairs = {100: dict(topic_id=100, sentiment="neutral", quote=text)}
     service_rules(text, pairs, {spans(text)[0]: "negative"})
     assert pairs == {109: dict(topic_id=109, sentiment="negative", quote=text.rstrip("."))}
+
+
+def test_resume_context_version_keeps_pre_upgrade_decisions():
+    from ml_worker.models import Models
+
+    review = dict(review_id="r", text="Обратился через чат в приложении")
+    fragments = [dict(fragment_id="r:ctx:000001", start=0, end=len(review["text"]),
+                      text=review["text"], review_id="r", sentiment="negative")]
+    links = [dict(fragment_id="r:ctx:000001", topic_id="108", complaint_id=None)]
+    models = Models.__new__(Models)
+    models._predict = Mock(return_value=(fragments, links))
+    assert models.resume(review, fragments) == links
+    models._predict.assert_called_once_with(review, scoped=False)
+
+
+@pytest.mark.parametrize("topic,other,quote", [
+    (101, 102, "Отказались оформить карту без перевода на счёт"),
+    (102, 101, "Перевод на карту задержали"),
+    (102, 107, "После получения карты не начислили бонус"),
+    (103, 105, "Ежемесячно вношу оплату по кредиту"),
+    (108, 109, "Написал через чат в приложении банка"),
+])
+def test_incidental_subject_does_not_inherit_the_complaint(topic, other, quote):
+    from ml_worker.scope import refine
+
+    pair = dict(quote=quote, sentiment="negative")
+    assert refine({topic: pair, other: pair}, []) == {other: pair}
+    assert refine({topic: pair}, []) == {topic: pair}
+
+
+@pytest.mark.parametrize("topic,quote,issue", [
+    (102, "Пришёл перевод на карту", "Карта заблокирована"),
+    (103, "Вношу оплату по кредиту", "Оплата не проходит"),
+    (108, "Заявка на сайте", "Приложение зависает при входе"),
+    (101, "Заявление о переводе заработной платы", "Перевод задержали"),
+])
+def test_independent_product_issue_survives_channel_filter(topic, quote, issue):
+    from ml_worker.scope import refine
+
+    pairs = {topic: dict(quote=quote, sentiment="negative"),
+             109: dict(quote="Оператор грубил", sentiment="negative")}
+    windows = [dict(quote=issue, explicit={topic})]
+    assert refine(pairs, windows) == pairs
+    assert refine(dict(reversed(list(pairs.items()))), windows) == pairs
+
+
+@pytest.mark.parametrize("topic,quote,old,new", [
+    (103, "Оплата в метро не проходит", "neutral", "negative"),
+    (103, "Оплата прошла без ошибок", "positive", "positive"),
+    (102, "Оформление карты слишком сложное", "positive", "negative"),
+    (108, "В приложении можно посмотреть выписку", "negative", "neutral"),
+    (108, "В приложении удобный интерфейс", "negative", "positive"),
+    (108, "В приложении удобный интерфейс, но оно зависает", "negative", "negative"),
+])
+def test_topic_outcome(topic, quote, old, new):
+    from ml_worker.scope import refine
+
+    pairs = {topic: dict(quote=quote, sentiment=old)}
+    result = refine(pairs, [])
+    assert result[topic]["sentiment"] == new
+    assert pairs[topic]["sentiment"] == old
+
+
+def test_before_after_gate_requires_strict_recall_and_fewer_false_positives():
+    from verification.compare_worker import check_improvement
+
+    def report(detected, extra):
+        scores = dict(gold_negative_pairs=20, detected_negative_pairs=detected,
+                      predicted_negative_pairs=detected + extra)
+        return dict(sha256={"worksheet": "same"}, versions={}, threads=4,
+                    all=scores, main=scores, challenge=scores)
+
+    old = report(18, 8)
+    check_improvement(old, report(18, 5))
+    with pytest.raises(ValueError, match="exceed"):
+        check_improvement(old, report(17, 1))
+    with pytest.raises(ValueError, match="did not decrease"):
+        check_improvement(old, report(19, 8))
+    with pytest.raises(ValueError, match="Different"):
+        check_improvement(old, dict(report(18, 5), sha256={"worksheet": "other"}))
