@@ -51,6 +51,25 @@ def make_catalog(vectors, *, encoder, revision, threshold, complaint_threshold, 
             "other_topic_id": OTHER, "topics": topics, "complaints": complaints}
 
 
+def complaint_for(catalog, candidates, clean, vector):
+    """Choose a complaint type only within the assigned negative topic."""
+    complaint_id = None
+    matched = [item for item in candidates if item.get("pattern") and re.search(item["pattern"], clean, re.I)]
+    if len(matched) == 1:
+        complaint_id = matched[0]["id"]
+    elif len(matched) > 1:
+        complaint_id = max(matched, key=lambda item: vector @ item["centroid"])["id"]
+    elif candidates:
+        # With no symptom wording, require both high confidence and separation.
+        ranked = sorted(((float(vector @ item["centroid"]), item["id"])
+                         for item in candidates), reverse=True)
+        if ranked[0][0] >= catalog["complaint_threshold"] and (
+            len(ranked) == 1 or ranked[0][0] - ranked[1][0] >= catalog["margin"]
+        ):
+            complaint_id = ranked[0][1]
+    return complaint_id
+
+
 def assign_stable(catalog, fragments, vectors):
     topics = [topic for topic in catalog["topics"] if "centroid" in topic]
     if not len(fragments):
@@ -97,19 +116,7 @@ def assign_stable(catalog, fragments, vectors):
             seen_topics[review].add(topic_id)
         complaint_id = None
         if topic_id is not None and fragment["sentiment"] == "negative":
-            matched = [item for item in complaints[topic_id] if item.get("pattern") and re.search(item["pattern"], clean, re.I)]
-            if len(matched) == 1:
-                complaint_id = matched[0]["id"]
-            elif len(matched) > 1:
-                complaint_id = max(matched, key=lambda item: vector @ item["centroid"])["id"]
-            elif complaints[topic_id]:
-                # With no symptom wording, require both high confidence and separation.
-                ranked = sorted(((float(vector @ item["centroid"]), item["id"])
-                                 for item in complaints[topic_id]), reverse=True)
-                if ranked[0][0] >= catalog["complaint_threshold"] and (
-                    len(ranked) == 1 or ranked[0][0] - ranked[1][0] >= catalog["margin"]
-                ):
-                    complaint_id = ranked[0][1]
+            complaint_id = complaint_for(catalog, complaints[topic_id], clean, vector)
         output.append({"fragment_id": fragment["fragment_id"], "topic_id": topic_id,
                        "complaint_id": complaint_id})
     return output

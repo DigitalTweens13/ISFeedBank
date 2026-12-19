@@ -1,0 +1,5 @@
+-r ../review_annotation/requirements.txt
+-r ../../DQCode/DQ_Zatsepina_Sprint3/requirements.txt
+-r ../../BECode/BE_Daev_Sprint3/requirements.txt
+numpy>=1.26
+httpx>=0.27,<1

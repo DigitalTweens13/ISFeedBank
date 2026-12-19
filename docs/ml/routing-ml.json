@@ -1,0 +1,62 @@
+{
+  "model": "Models",
+  "threads": 4,
+  "versions": {
+    "torch": "2.7.1+cpu",
+    "transformers": "4.57.6",
+    "numpy": "2.5.5"
+  },
+  "sha256": {
+    "packet": "29eb0aa23456f4440085b1ea46548933de11b64e3abf6ca539ff16904ba4cbe3",
+    "worksheet": "e41a1a4b9e737c1bb70de461658c293cced93f197428d20633598b54e16a4b08",
+    "reference": "5a0a081bbf2fa7a440aeb2c248f376eb2f161f203e3802acc2c29d934ee9fc78",
+    "manifest": "bbcfc62ab58dd69a416454f6d40d69b48f866eb0a55e28568ec7e25bb9f30ce7"
+  },
+  "pairs_sha256": "c7288b0ec4d8aa05d20140ef88807ec82f10f5ae00dcd59dfc8dee977fc89295",
+  "seconds_250": 43.38546869700076,
+  "all": {
+    "reviews": 150,
+    "topic_f1": 0.8648648648648649,
+    "gold_pairs": 388,
+    "predicted_pairs": 426,
+    "sentiment_accuracy": 0.84375,
+    "correct_sentiment_pairs": 297,
+    "matched_topic_pairs": 352,
+    "negative_recall": 0.8888888888888888,
+    "gold_negative_pairs": 171,
+    "detected_negative_pairs": 152,
+    "missed_negative_topics": 11,
+    "negative_precision": 0.8260869565217391,
+    "predicted_negative_pairs": 184
+  },
+  "main": {
+    "reviews": 120,
+    "topic_f1": 0.8738461538461538,
+    "gold_pairs": 316,
+    "predicted_pairs": 334,
+    "sentiment_accuracy": 0.8274647887323944,
+    "correct_sentiment_pairs": 235,
+    "matched_topic_pairs": 284,
+    "negative_recall": 0.8740157480314961,
+    "gold_negative_pairs": 127,
+    "detected_negative_pairs": 111,
+    "missed_negative_topics": 8,
+    "negative_precision": 0.8809523809523809,
+    "predicted_negative_pairs": 126
+  },
+  "challenge": {
+    "reviews": 30,
+    "topic_f1": 0.8292682926829268,
+    "gold_pairs": 72,
+    "predicted_pairs": 92,
+    "sentiment_accuracy": 0.9117647058823529,
+    "correct_sentiment_pairs": 62,
+    "matched_topic_pairs": 68,
+    "negative_recall": 0.9318181818181818,
+    "gold_negative_pairs": 44,
+    "detected_negative_pairs": 41,
+    "missed_negative_topics": 3,
+    "negative_precision": 0.7068965517241379,
+    "predicted_negative_pairs": 58
+  }
+}

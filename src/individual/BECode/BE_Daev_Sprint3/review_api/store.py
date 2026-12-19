@@ -1,8 +1,10 @@
 import os
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from . import routing
+from .contracts import CaseDetail, FeedbackCase, RoutingDecision, UnroutedNegative
 
 from .contracts import Analytics, Assignment, CaseDraft, Change, Fragment, Job, Period, Review, ReviewResult, TopicPair
 
@@ -20,6 +22,7 @@ class Store:
         self.path = path
         with closing(self.connect()) as db:
             db.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS reviews (
                     review_id TEXT PRIMARY KEY,
                     published_date TEXT NOT NULL,
@@ -29,18 +32,80 @@ class Store:
                     annotated INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS labeling_outbox (review_id TEXT PRIMARY KEY REFERENCES reviews(review_id), payload TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS case_outbox (
+                    case_id TEXT PRIMARY KEY,
+                    review_id TEXT NOT NULL REFERENCES labeling_outbox(review_id),
+                    topic_id TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    sent INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (review_id, topic_id)
+                );
                 CREATE INDEX IF NOT EXISTS reviews_by_date ON reviews(published_date);
                 CREATE TABLE IF NOT EXISTS fragments (
                     fragment_id TEXT PRIMARY KEY,
                     review_id TEXT NOT NULL REFERENCES reviews(review_id),
                     sentiment TEXT NOT NULL,
-                    payload TEXT NOT NULL,
-                    topic_id TEXT,
-                    complaint_id TEXT
+                    payload TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS fragments_by_review ON fragments(review_id);
-                CREATE INDEX IF NOT EXISTS fragments_by_topic ON fragments(topic_id);
+                CREATE TABLE IF NOT EXISTS fragment_topic (
+                    fragment_id TEXT NOT NULL REFERENCES fragments(fragment_id),
+                    topic_id TEXT,
+                    complaint_id TEXT,
+                    PRIMARY KEY (fragment_id, topic_id)
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS one_unassigned_topic
+                    ON fragment_topic(fragment_id) WHERE topic_id IS NULL;
+                CREATE TABLE IF NOT EXISTS review_topic (
+                    review_id TEXT NOT NULL REFERENCES reviews(review_id),
+                    topic_id TEXT NOT NULL,
+                    sentiment TEXT NOT NULL CHECK (sentiment IN ('negative', 'positive', 'neutral')),
+                    PRIMARY KEY (review_id, topic_id)
+                );
+                CREATE TABLE IF NOT EXISTS product_owner (
+                    owner_id TEXT PRIMARY KEY CHECK(length(trim(owner_id)) > 0)
+                );
+                CREATE TABLE IF NOT EXISTS product_direction (
+                    direction TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES product_owner(owner_id)
+                );
+                CREATE TABLE IF NOT EXISTS topic (
+                    topic_id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                    direction TEXT REFERENCES product_direction(direction),
+                    auto_create_case INTEGER NOT NULL CHECK(auto_create_case IN (0,1)),
+                    reaction_hours INTEGER NOT NULL CHECK(reaction_hours>0),
+                    CHECK(auto_create_case=0 OR direction IS NOT NULL)
+                );
+                CREATE TABLE IF NOT EXISTS feedback_case (
+                    case_id TEXT PRIMARY KEY, review_id TEXT NOT NULL, topic_id TEXT NOT NULL,
+                    direction TEXT NOT NULL REFERENCES product_direction(direction),
+                    status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL,
+                    target_owner_id TEXT NOT NULL REFERENCES product_owner(owner_id),
+                    reaction_hours INTEGER NOT NULL CHECK(reaction_hours>0),
+                    owner_id TEXT REFERENCES product_owner(owner_id), due_at TEXT,
+                    first_reaction_at TEXT, escalated_at TEXT, closed_at TEXT,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    CHECK ((owner_id IS NULL) = (due_at IS NULL)),
+                    FOREIGN KEY(review_id, topic_id) REFERENCES review_topic(review_id, topic_id),
+                    UNIQUE(review_id, topic_id)
+                );
             """)
+            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+                # Legacy databases stored one assignment directly on each fragment.
+                # Keep the old columns intact, but never read them after this migration.
+                if "topic_id" in {row["name"] for row in db.execute("PRAGMA table_info(fragments)")}:
+                    db.execute("""
+                        INSERT INTO fragment_topic(fragment_id, topic_id, complaint_id)
+                        SELECT f.fragment_id, f.topic_id, f.complaint_id
+                        FROM fragments f JOIN reviews r USING (review_id)
+                        WHERE r.status = 'completed'
+                    """)
+                    for (job_id,) in db.execute("SELECT review_id FROM reviews WHERE status = 'completed'"):
+                        self.save_review_topics(db, job_id)
+                db.execute("PRAGMA user_version = 1")
+            if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+                routing.initialize(db)
+                db.execute("PRAGMA user_version = 2")
+            db.commit()
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=30)
@@ -110,35 +175,55 @@ class Store:
         return [Fragment.model_validate_json(row["payload"]) for row in rows]
 
     @staticmethod
-    def assignments(rows):
-        return [Assignment(fragment_id=row["fragment_id"], topic_id=row["topic_id"],
-                           complaint_id=row["complaint_id"]) for row in rows]
+    def assignments(db, job_id):
+        return [Assignment(**row) for row in db.execute("""
+            SELECT a.fragment_id, a.topic_id, a.complaint_id
+            FROM fragments f JOIN fragment_topic a USING (fragment_id)
+            WHERE f.review_id = ? ORDER BY a.fragment_id, a.topic_id
+        """, (job_id,))]
+
+    @staticmethod
+    def save_review_topics(db, job_id):
+        db.execute("""
+            INSERT INTO review_topic(review_id, topic_id, sentiment)
+            SELECT f.review_id, a.topic_id,
+                   CASE WHEN MAX(f.sentiment = 'negative') THEN 'negative'
+                        WHEN MAX(f.sentiment = 'positive') THEN 'positive'
+                        ELSE 'neutral' END
+            FROM fragments f JOIN fragment_topic a USING (fragment_id)
+            WHERE f.review_id = ? AND a.topic_id IS NOT NULL
+            GROUP BY f.review_id, a.topic_id
+        """, (job_id,))
 
     def get_result(self, job_id: str) -> ReviewResult:
         with self.transaction() as db:
             if self.row(db, job_id)["status"] != "completed":
                 raise Conflict("Analysis is pending")
-            rows = self.fragment_rows(db, job_id)
-        priority = {"neutral": 0, "positive": 1, "negative": 2}
-        labels = {}
-        evidence = {}
-        for row in rows:
-            topic, sentiment = row["topic_id"], row["sentiment"]
-            if topic is None:
-                continue
-            if topic not in labels or priority[sentiment] > priority[labels[topic]]:
-                labels[topic] = sentiment
-            if sentiment == "negative":
-                evidence.setdefault(topic, []).append(row)
-        pairs = [TopicPair(topic_id=topic, sentiment=labels[topic]) for topic in sorted(labels)]
+            pairs = [TopicPair(**row) for row in db.execute("""
+                SELECT topic_id, sentiment FROM review_topic WHERE review_id = ? ORDER BY topic_id
+            """, (job_id,))]
+            decisions = [RoutingDecision(**row) for row in db.execute("""
+                SELECT t.topic_id, c.case_id, c.direction, t.routing_reason AS reason,
+                       t.routing_reason IN ('no_route','outside_scope') AS unrouted_negative
+                FROM review_topic t LEFT JOIN feedback_case c USING(review_id,topic_id)
+                WHERE t.review_id=? AND t.sentiment='negative' ORDER BY t.topic_id
+            """, (job_id,))]
+            evidence = {}
+            for row in db.execute("""
+                SELECT a.fragment_id, a.topic_id, a.complaint_id
+                FROM fragments f JOIN fragment_topic a USING (fragment_id)
+                WHERE f.review_id = ? AND f.sentiment = 'negative' AND a.topic_id IS NOT NULL
+                ORDER BY a.fragment_id
+            """, (job_id,)):
+                evidence.setdefault(row["topic_id"], []).append(row)
         drafts = [
             CaseDraft(topic_id=pair.topic_id,
                       fragment_ids=[row["fragment_id"] for row in evidence[pair.topic_id]],
                       complaint_ids=sorted({row["complaint_id"] for row in evidence[pair.topic_id]
                                             if row["complaint_id"] is not None}))
-            for pair in pairs if pair.sentiment == "negative"
+            for pair in decisions if pair.case_id is not None
         ]
-        return ReviewResult(review_id=job_id, pairs=pairs, case_drafts=drafts)
+        return ReviewResult(review_id=job_id, pairs=pairs, case_drafts=drafts, routing=decisions)
 
     def get_fragments(self, job_id):
         with self.transaction() as db:
@@ -160,13 +245,10 @@ class Store:
             review = Review.model_validate_json(row["payload"])
             if len({item.fragment_id for item in fragments}) != len(fragments):
                 raise ValueError("Duplicate fragment_id")
-            previous_end = 0
-            for item in sorted(fragments, key=lambda item: item.start):
-                if (item.review_id != job_id or item.start < previous_end
-                        or not item.start < item.end <= len(review.text)
+            for item in fragments:
+                if (item.review_id != job_id or not 0 <= item.start < item.end <= len(review.text)
                         or review.text[item.start:item.end] != item.text):
-                    raise ValueError("Fragment does not match the review or overlaps")
-                previous_end = item.end
+                    raise ValueError("Fragment does not match the review")
             try:
                 db.executemany(
                     "INSERT INTO fragments (fragment_id, review_id, sentiment, payload) VALUES (?, ?, ?, ?)",
@@ -182,31 +264,68 @@ class Store:
         with self.transaction() as db:
             if self.row(db, job_id)["status"] != "completed":
                 raise Conflict("Topic assignment is pending")
-            return self.assignments(self.fragment_rows(db, job_id))
+            return self.assignments(db, job_id)
 
     def assign(self, job_id, assignments: list[Assignment]) -> Job:
         with self.transaction(write=True) as db:
             row = self.row(db, job_id)
-            rows = self.fragment_rows(db, job_id)
             if row["status"] == "completed":
-                if sorted(assignments, key=lambda item: item.fragment_id) == self.assignments(rows):
+                ordered = sorted(assignments, key=lambda item: (item.fragment_id, item.topic_id or ""))
+                if ordered == self.assignments(db, job_id):
                     return self.job(row)
                 raise Conflict("Assignment already recorded")
             if row["status"] != "awaiting_topics":
                 raise Conflict("Job is not awaiting topics")
-            sentiments = {item["fragment_id"]: item["sentiment"] for item in rows}
-            ids = {item.fragment_id for item in assignments}
-            if ids != sentiments.keys() or len(ids) != len(assignments):
-                raise ValueError("Provide exactly one assignment per fragment")
+            sentiments = {item["fragment_id"]: item["sentiment"] for item in self.fragment_rows(db, job_id)}
+            if {item.fragment_id for item in assignments} != sentiments.keys():
+                raise ValueError("Provide assignments for all and only the job's fragments")
+            topics = {}
             for item in assignments:
+                seen = topics.setdefault(item.fragment_id, set())
+                if item.topic_id in seen:
+                    raise ValueError("Duplicate fragment_id and topic_id")
+                if seen and (item.topic_id is None or None in seen):
+                    raise ValueError("A null topic_id must be the fragment's only assignment")
+                seen.add(item.topic_id)
                 if item.complaint_id is not None and sentiments[item.fragment_id] != "negative":
                     raise ValueError("Only negative fragments can have a complaint_id")
             db.executemany(
-                "UPDATE fragments SET topic_id = ?, complaint_id = ? WHERE fragment_id = ?",
-                [(item.topic_id, item.complaint_id, item.fragment_id) for item in assignments],
+                "INSERT INTO fragment_topic(fragment_id, topic_id, complaint_id) VALUES (?, ?, ?)",
+                [(item.fragment_id, item.topic_id, item.complaint_id) for item in assignments],
             )
+            self.save_review_topics(db, job_id)
+            routing.register(db, job_id)
             db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
+            self.stage_case_events(db, job_id)
             return self.job(self.row(db, job_id))
+
+    @staticmethod
+    def stage_case_events(db, job_id):
+        # REST jobs are registered too, but the AMQP bridge is opt-in.
+        db.execute("""
+            INSERT INTO case_outbox (case_id, review_id, topic_id, occurred_at)
+            SELECT c.case_id, c.review_id, c.topic_id, c.created_at
+            FROM feedback_case c JOIN labeling_outbox USING(review_id) WHERE c.review_id=?
+            ON CONFLICT(review_id, topic_id) DO NOTHING
+        """, (job_id,))
+
+    def pending_case_events(self, job_id: str) -> list[dict[str, str]]:
+        with self.transaction() as db:
+            if self.row(db, job_id)["status"] != "completed":
+                raise Conflict("Analysis is pending")
+            return [dict(row) for row in db.execute("""
+                SELECT 'case_created' AS event_type, o.case_id, o.review_id, o.occurred_at, c.direction
+                FROM case_outbox o JOIN feedback_case c USING(case_id,review_id,topic_id)
+                WHERE o.review_id = ? AND o.sent = 0 AND o.suppressed = 0 ORDER BY o.topic_id
+            """, (job_id,))]
+
+    def mark_case_published(self, job_id: str, case_id: str) -> bool:
+        with self.transaction(write=True) as db:
+            cursor = db.execute(
+                "UPDATE case_outbox SET sent = 1 WHERE review_id = ? AND case_id = ? AND suppressed=0",
+                (job_id, case_id),
+            )
+            return cursor.rowcount == 1
 
     def fail(self, job_id, error):
         with self.transaction(write=True) as db:
@@ -229,17 +348,27 @@ class Store:
         def period(db, first, last):
             counts = db.execute("""
                 SELECT COUNT(DISTINCT r.review_id) AS reviews,
-                       COUNT(DISTINCT CASE WHEN f.sentiment = 'positive' THEN r.review_id END) AS positive,
-                       COUNT(DISTINCT CASE WHEN f.sentiment = 'negative' THEN r.review_id END) AS negative,
-                       COUNT(DISTINCT CASE WHEN f.sentiment = 'neutral' THEN r.review_id END) AS neutral,
-                       COUNT(DISTINCT f.complaint_id) AS complaints,
-                       COUNT(DISTINCT CASE WHEN f.complaint_id IS NOT NULL THEN r.review_id END) AS affected
+                       COUNT(DISTINCT CASE WHEN t.sentiment = 'positive' THEN r.review_id END) AS positive,
+                       COUNT(DISTINCT CASE WHEN t.sentiment = 'negative' THEN r.review_id END) AS negative,
+                       COUNT(DISTINCT CASE WHEN t.sentiment = 'neutral' THEN r.review_id END) AS neutral,
+                       COUNT(DISTINCT a.complaint_id) AS complaints,
+                       COUNT(DISTINCT CASE WHEN a.complaint_id IS NOT NULL THEN r.review_id END) AS affected
                 FROM reviews r
                 LEFT JOIN fragments f ON f.review_id = r.review_id
+                LEFT JOIN fragment_topic a ON a.fragment_id = f.fragment_id
+                LEFT JOIN review_topic t ON t.review_id = r.review_id AND t.topic_id = a.topic_id
                 WHERE r.status = 'completed' AND r.published_date BETWEEN ? AND ?
-                  AND (? IS NULL OR f.topic_id = ?)
+                  AND (? IS NULL OR t.topic_id = ?)
                 """, (first.isoformat(), last.isoformat(), topic_id, topic_id)).fetchone()
+            # Count decisions per review/topic, not per evidence row.
+            decisions = db.execute("""
+                SELECT COUNT(*) FILTER (WHERE routing_reason='registered') AS registered,
+                       COUNT(*) FILTER (WHERE routing_reason IN ('no_route','outside_scope')) AS unrouted
+                FROM review_topic JOIN reviews USING(review_id)
+                WHERE published_date BETWEEN ? AND ? AND (? IS NULL OR topic_id=?)
+            """, (first.isoformat(), last.isoformat(), topic_id, topic_id)).fetchone()
             return Period(date_from=first, date_to=last, reviews=counts["reviews"],
+                          registered_cases=decisions["registered"], unrouted_negatives=decisions["unrouted"],
                           positive=counts["positive"], negative=counts["negative"],
                           neutral=counts["neutral"], complaints=counts["complaints"],
                           complaint_share=counts["affected"] / counts["reviews"] if counts["reviews"] else None)
@@ -253,6 +382,83 @@ class Store:
         return Analytics(selected=selected, previous=previous, change=Change(
             complaints=selected.complaints - previous.complaints, complaint_share=share_change,
         ))
+
+
+    def list_routes(self):
+        with self.transaction() as db:
+            return routing.routes(db)
+
+    def set_owner(self, direction, owner_id):
+        with self.transaction(write=True) as db:
+            db.execute("INSERT INTO product_owner VALUES (?) ON CONFLICT DO NOTHING", (owner_id,))
+            db.execute("UPDATE product_direction SET owner_id=? WHERE direction=?", (owner_id, direction))
+
+    def set_route(self, topic, settings):
+        allowed = routing.DEFAULTS.get(topic)
+        if settings.direction is not None and settings.direction != allowed:
+            raise ValueError("Direction does not match the topic")
+        if settings.auto_create_case and not settings.direction:
+            raise ValueError("A route requires a direction and an owner")
+        try:
+            datetime.now(timezone.utc) + timedelta(hours=settings.reaction_hours)
+        except OverflowError as exc:
+            raise ValueError("Deadline outside the supported date range") from exc
+        with self.transaction(write=True) as db:
+            if settings.direction and not db.execute("""
+                SELECT 1 FROM product_direction JOIN product_owner USING(owner_id) WHERE direction=?
+            """, (settings.direction,)).fetchone():
+                raise ValueError("Missing owner")
+            updated = db.execute("""
+                UPDATE topic SET direction=?, auto_create_case=?, reaction_hours=? WHERE topic_id=?
+            """, (settings.direction, settings.auto_create_case, settings.reaction_hours, topic))
+            if not updated.rowcount:
+                raise ValueError("Unknown topic")
+            return next(t for t in routing.routes(db) if t.topic_id == topic)
+
+    def list_cases(self, direction, review_id, limit, after):
+        with self.transaction() as db:
+            return [FeedbackCase(**row) for row in db.execute("""
+                SELECT * FROM feedback_case WHERE (? IS NULL OR direction=?)
+                AND (? IS NULL OR review_id=?) AND case_id>? ORDER BY case_id LIMIT ?
+            """, (direction, direction, review_id, review_id, after, limit))]
+
+    def get_case(self, case_id):
+        with self.transaction() as db:
+            row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
+            if not row:
+                return None
+            review = Review.model_validate_json(self.row(db, row["review_id"])["payload"])
+            links = db.execute("""
+                SELECT a.fragment_id, a.complaint_id FROM fragments f JOIN fragment_topic a USING(fragment_id)
+                WHERE f.review_id=? AND a.topic_id=? AND f.sentiment='negative' ORDER BY a.fragment_id
+            """, (row["review_id"], row["topic_id"])).fetchall()
+            return CaseDetail(**row, review_text=review.text, fragment_ids=[x[0] for x in links],
+                              complaint_ids=sorted({x[1] for x in links if x[1] is not None}))
+
+    def assign_case(self, case_id, owner_id, due_at):
+        with self.transaction(write=True) as db:
+            row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
+            if not row:
+                raise ValueError("Unknown case")
+            if row["owner_id"] is not None:
+                return False
+            expected = datetime.fromisoformat(row["created_at"]) + timedelta(hours=row["reaction_hours"])
+            if owner_id != row["target_owner_id"] or due_at != expected:
+                raise ValueError("Assignment differs from registered owner or SLA")
+            db.execute("""
+                UPDATE feedback_case SET owner_id=?, due_at=?, version=version+1 WHERE case_id=?
+            """, (owner_id, due_at.isoformat(), case_id))
+            return True
+
+    def unrouted(self, start, end, topic, limit, offset):
+        if start > end:
+            raise ValueError("date_to must be on or after date_from")
+        with self.transaction() as db:
+            return [UnroutedNegative(**row) for row in db.execute("""
+                SELECT review_id, topic_id, routing_reason AS reason FROM review_topic JOIN reviews USING(review_id)
+                WHERE routing_reason IN ('no_route','outside_scope') AND published_date BETWEEN ? AND ?
+                AND (? IS NULL OR topic_id=?) ORDER BY review_id, topic_id LIMIT ? OFFSET ?
+            """, (start.isoformat(), end.isoformat(), topic, topic, limit, offset))]
 
 
 def default_store() -> Store:
