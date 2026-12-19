@@ -1,0 +1,122 @@
+{
+  "status": "PASS",
+  "packages": {
+    "torch": "2.7.1+cpu",
+    "transformers": "4.57.6",
+    "numpy": "2.5.5",
+    "pika": "1.5.2",
+    "fastapi": "0.168.3"
+  },
+  "message_id": "201183697c0844189bd2dc0aef32ce46",
+  "redelivered": true,
+  "result_unchanged": true,
+  "fragments": [
+    {
+      "review_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b",
+      "fragment_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b-1",
+      "start": 0,
+      "end": 29,
+      "text": "Спасибо за удобное приложение",
+      "sentiment": "positive"
+    },
+    {
+      "review_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b",
+      "fragment_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b-2",
+      "start": 31,
+      "end": 47,
+      "text": "Перевод не дошёл",
+      "sentiment": "negative"
+    },
+    {
+      "review_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b",
+      "fragment_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b-3",
+      "start": 49,
+      "end": 63,
+      "text": "Верните деньги",
+      "sentiment": "negative"
+    }
+  ],
+  "assignments": [
+    {
+      "fragment_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b-1",
+      "topic_id": "108",
+      "complaint_id": null
+    },
+    {
+      "fragment_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b-2",
+      "topic_id": "101",
+      "complaint_id": "1001"
+    },
+    {
+      "fragment_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b-3",
+      "topic_id": null,
+      "complaint_id": null
+    }
+  ],
+  "result": {
+    "review_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b",
+    "pairs": [
+      {
+        "topic_id": "101",
+        "sentiment": "negative"
+      },
+      {
+        "topic_id": "108",
+        "sentiment": "positive"
+      }
+    ],
+    "case_drafts": [
+      {
+        "topic_id": "101",
+        "fragment_ids": [
+          "0d7c5f5e-2713-4d50-b80d-354f4395417b-2"
+        ],
+        "complaint_ids": [
+          "1001"
+        ]
+      }
+    ]
+  },
+  "analytics": {
+    "date_from": "2026-12-19",
+    "date_to": "2026-12-19",
+    "reviews": 3,
+    "positive": 2,
+    "negative": 1,
+    "neutral": 0,
+    "complaints": 1,
+    "complaint_share": 0.3333333333333333
+  },
+  "case_event": {
+    "event_type": "case_created",
+    "case_id": "89862f2d-271e-5c15-be22-1e068f1c0649",
+    "review_id": "0d7c5f5e-2713-4d50-b80d-354f4395417b",
+    "occurred_at": "2026-12-19T15:40:14.898332+00:00",
+    "direction": "101"
+  },
+  "owner": "test-owner",
+  "due_at": "2026-12-20T15:40:14.898332+00:00",
+  "recorded_notifications": 1,
+  "queues": [
+    {
+      "name": "reviews.labeling",
+      "ready": 0,
+      "consumers": 0
+    },
+    {
+      "name": "reviews.labeling.dlq",
+      "ready": 0,
+      "consumers": 0
+    },
+    {
+      "name": "cases.events",
+      "ready": 0,
+      "consumers": 0
+    },
+    {
+      "name": "cases.events.dlq",
+      "ready": 0,
+      "consumers": 0
+    }
+  ]
+}

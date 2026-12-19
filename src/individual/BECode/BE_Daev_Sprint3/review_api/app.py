@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from .contracts import Analytics, Assignment, Failure, Fragment, Job, Review, ReviewResult, Status
@@ -75,6 +75,17 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/api/v1/jobs/{job_id}/result", tags=["Jobs"], responses=result_errors)
     def get_result(job_id: str, request: Request) -> ReviewResult:
         return request.app.state.store.get_result(job_id)
+
+    @app.get("/api/v1/jobs/{job_id}/case-events", tags=["AMQP bridge"], responses=result_errors)
+    def pending_case_events(job_id: str, request: Request) -> list[dict[str, str]]:
+        return request.app.state.store.pending_case_events(job_id)
+
+    @app.put("/api/v1/jobs/{job_id}/case-events/{case_id}/published", tags=["AMQP bridge"],
+             responses={404: {"description": "Case event not found"}})
+    def mark_case_published(job_id: str, case_id: str, request: Request) -> dict[str, str | bool]:
+        if not request.app.state.store.mark_case_published(job_id, case_id):
+            raise HTTPException(status_code=404, detail="Case event not found")
+        return {"case_id": case_id, "published": True}
 
     @app.get("/api/v1/analytics/dashboard", tags=["Analytics"])
     def dashboard(request: Request, date_from: date, date_to: date,

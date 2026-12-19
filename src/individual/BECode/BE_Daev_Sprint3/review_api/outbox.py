@@ -39,6 +39,9 @@ def enqueue(store, item):
             raise Conflict("review_id already has different event")
         if not row:
             db.execute("INSERT INTO labeling_outbox(review_id,payload) VALUES (?,?)", (review.review_id,payload))
+            if not inserted:
+                # This review may have completed through REST before AMQP was requested.
+                store.stage_case_events(db, review.review_id)
         return store.job(store.row(db, review.review_id))
 
 def dispatch(store, publish, limit=100):

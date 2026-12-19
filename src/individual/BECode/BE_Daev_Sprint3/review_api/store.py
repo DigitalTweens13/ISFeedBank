@@ -1,8 +1,9 @@
 import os
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from uuid import UUID, uuid5
 
 from .contracts import Analytics, Assignment, CaseDraft, Change, Fragment, Job, Period, Review, ReviewResult, TopicPair
 
@@ -29,6 +30,14 @@ class Store:
                     annotated INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS labeling_outbox (review_id TEXT PRIMARY KEY REFERENCES reviews(review_id), payload TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS case_outbox (
+                    case_id TEXT PRIMARY KEY,
+                    review_id TEXT NOT NULL REFERENCES labeling_outbox(review_id),
+                    topic_id TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    sent INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (review_id, topic_id)
+                );
                 CREATE INDEX IF NOT EXISTS reviews_by_date ON reviews(published_date);
                 CREATE TABLE IF NOT EXISTS fragments (
                     fragment_id TEXT PRIMARY KEY,
@@ -206,7 +215,41 @@ class Store:
                 [(item.topic_id, item.complaint_id, item.fragment_id) for item in assignments],
             )
             db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
+            self.stage_case_events(db, job_id)
             return self.job(self.row(db, job_id))
+
+    @staticmethod
+    def stage_case_events(db, job_id):
+        # Only AMQP jobs participate. A negative fragment wins over any other
+        # sentiment for its topic, exactly as in get_result(). Keep the original
+        # ID and timestamp across redeliveries and publisher restarts.
+        topics = db.execute("""
+            SELECT DISTINCT f.topic_id
+            FROM fragments AS f JOIN labeling_outbox USING (review_id)
+            WHERE f.review_id = ? AND f.sentiment = 'negative' AND f.topic_id IS NOT NULL
+        """, (job_id,)).fetchall()
+        occurred_at = datetime.now(timezone.utc).isoformat()
+        db.executemany("""
+            INSERT INTO case_outbox (case_id, review_id, topic_id, occurred_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(review_id, topic_id) DO NOTHING
+        """, [(str(uuid5(UUID(job_id), topic)), job_id, topic, occurred_at) for (topic,) in topics])
+
+    def pending_case_events(self, job_id: str) -> list[dict[str, str]]:
+        with self.transaction() as db:
+            if self.row(db, job_id)["status"] != "completed":
+                raise Conflict("Analysis is pending")
+            return [dict(row) for row in db.execute("""
+                SELECT 'case_created' AS event_type, case_id, review_id, occurred_at, topic_id AS direction
+                FROM case_outbox WHERE review_id = ? AND sent = 0 ORDER BY topic_id
+            """, (job_id,))]
+
+    def mark_case_published(self, job_id: str, case_id: str) -> bool:
+        with self.transaction(write=True) as db:
+            cursor = db.execute(
+                "UPDATE case_outbox SET sent = 1 WHERE review_id = ? AND case_id = ?",
+                (job_id, case_id),
+            )
+            return cursor.rowcount == 1
 
     def fail(self, job_id, error):
         with self.transaction(write=True) as db:
