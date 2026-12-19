@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from .contracts import Analytics, Assignment, Failure, Fragment, Job, Review, ReviewResult, Status
+from .contracts import CaseDetail, Direction, FeedbackCase, OwnerSettings, RouteSettings, TopicRoute, UnroutedNegative
 from .outbox import LabelingInput, enqueue
 from .store import Conflict, MissingJob, Store, default_store
 
@@ -91,6 +92,36 @@ def create_app(store: Store | None = None) -> FastAPI:
     def dashboard(request: Request, date_from: date, date_to: date,
                   topic_id: str | None = Query(None, min_length=1)) -> Analytics:
         return request.app.state.store.analytics(date_from, date_to, topic_id)
+
+    @app.get("/api/v1/routing/topics", tags=["Routing"])
+    def routes(request: Request) -> list[TopicRoute]:
+        return request.app.state.store.list_routes()
+
+    @app.put("/api/v1/routing/topics/{topic_id}", tags=["Routing"])
+    def configure_route(request: Request, topic_id: str, settings: RouteSettings) -> TopicRoute:
+        return request.app.state.store.set_route(topic_id, settings)
+
+    @app.put("/api/v1/routing/directions/{direction}/owner", tags=["Routing"])
+    def configure_owner(request: Request, direction: Direction, settings: OwnerSettings) -> OwnerSettings:
+        request.app.state.store.set_owner(direction, settings.owner_id)
+        return settings
+
+    @app.get("/api/v1/cases", tags=["Cases"])
+    def cases(request: Request, direction: Direction | None = None, review_id: str | None = None,
+              limit: int = Query(100, ge=1, le=500), after: str = "") -> list[FeedbackCase]:
+        return request.app.state.store.list_cases(direction, review_id, limit, after)
+
+    @app.get("/api/v1/cases/{case_id}", tags=["Cases"])
+    def case_detail(request: Request, case_id: str) -> CaseDetail:
+        case = request.app.state.store.get_case(case_id)
+        if case is None:
+            raise HTTPException(status_code=404, detail="Case not found")
+        return case
+
+    @app.get("/api/v1/analytics/unrouted-negatives", tags=["Analytics"])
+    def unrouted(request: Request, date_from: date, date_to: date, topic_id: str | None = None,
+                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0)) -> list[UnroutedNegative]:
+        return request.app.state.store.unrouted(date_from, date_to, topic_id, limit, offset)
 
     return app
 

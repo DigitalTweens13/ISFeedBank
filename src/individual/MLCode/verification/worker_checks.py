@@ -17,12 +17,12 @@ from ml_worker.models import api_assignments
 
 @pytest.fixture
 def pipeline(tmp_path):
-    task = dict(review_id=str(uuid4()), text="Перевод не дошёл", source="api_batch",
+    task = dict(review_id=str(uuid4()), text="Карта заблокирована", source="api_batch",
                 rating=5, published_at="2026-12-19T13:00:00+03:00")
     models = Mock()
     fragments = [dict(review_id=task["review_id"], fragment_id="f1",
         text=task["text"], start=0, end=len(task["text"]), sentiment="negative")]
-    assignments = [dict(fragment_id="f1", topic_id="101", complaint_id="1001")]
+    assignments = [dict(fragment_id="f1", topic_id="102", complaint_id=None)]
     models.predict.return_value = fragments, assignments
     models.resume.return_value = assignments
     broker = configure_project_contracts(build_feedback_broker())

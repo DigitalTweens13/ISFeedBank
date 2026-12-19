@@ -16,9 +16,10 @@ from uuid import uuid4
 
 import httpx
 
-from case_processing import (CaseEventConsumer, EmailOnlyChannel, FixedHoursSla,
-                             NotificationDispatcher, OwnerCandidate, PrimaryOwnerStrategy, SlaCalculator)
-from case_processing.memory import InMemoryCaseRepository, RecordingNotifyPort
+from case_processing.memory import RecordingNotifyPort
+from consume_cases import consume_one
+from review_api.bg_adapter import handle_registered
+from review_api.store import Store
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
 from message_broker.rabbitmq import build_rabbit_broker
 
@@ -76,9 +77,9 @@ def exercise(client, broker, env, tmp):
     def snapshot(path):
         return [get(path + suffix) for suffix in ("/fragments", "/assignments", "/result")]
 
-    # The rating deliberately contradicts the negative transfer fragment.
-    mixed = submit("Спасибо за удобное приложение! Перевод не дошёл. Верните деньги.", 5)
-    assert client.get(mixed + "/result").status_code == 409
+    # Crash only after publishing two different registered cases for one review.
+    routed = submit("Не могу погасить ипотеку. Приложение не работает.", 5)
+    assert client.get(routed + "/result").status_code == 409
     dispatch(1)
     dispatch(0)
     child = subprocess.run(
@@ -87,27 +88,33 @@ def exercise(client, broker, env, tmp):
     )
     assert child.returncode == CRASH, child
     message_id = child.stdout.strip().splitlines()[-1]
-    assert get(mixed)["status"] == "completed"
-    before = snapshot(mixed)
-    fragments, assignments, result = before
-    assert [(f["start"], f["end"], f["sentiment"]) for f in fragments] == [
-        (0, 29, "positive"), (31, 47, "negative"), (49, 63, "negative")
-    ], fragments
-    assert [(a["topic_id"], a["complaint_id"]) for a in assignments] == [
-        ("108", None), ("101", "1001"), (None, None)
-    ], assignments
-    assert result["pairs"] == [{"topic_id": "101", "sentiment": "negative"},
-                               {"topic_id": "108", "sentiment": "positive"}]
-    assert result["case_drafts"] == [{"topic_id": "101", "fragment_ids": [fragments[1]["fragment_id"]],
-                                      "complaint_ids": ["1001"]}]
-    assert get(mixed + "/case-events") == []
+    assert get(routed)["status"] == "completed"
+    before = snapshot(routed)
+    result = before[2]
+    assert [(d["topic_id"], d["direction"]) for d in result["routing"]] == [
+        ("105", "mortgage"), ("108", "mobile_app")], result
+    assert get(routed + "/case-events") == []
     print("Before ACK:", message_id, json.dumps(result, ensure_ascii=False), flush=True)
 
+    mixed = submit("Спасибо за удобное приложение! Перевод не дошёл. Верните деньги.", 5)
     positive = submit("Спасибо за удобное приложение!", 1)
     empty = submit("...", 3)
     shared = submit("Удобная карта и выгодный вклад.", 5)
     fee = submit("Перевод прошёл быстро. Комиссию списали дважды.", 4)
-    dispatch(4)
+    card = submit("Карта заблокирована.", 3)
+    branch = submit("В отделении пришлось ждать два часа.", 2)
+    website = submit("Сайт не работает.", 1)
+    loan = submit("Не могу погасить потребительский кредит.", 1)
+    chat = submit("Поддержка в чате не отвечает.", 1)
+    split = submit("Приложение не работает. Перевод не дошёл.", 3)
+    expected_routes = {
+        routed: {"105": "mortgage", "108": "mobile_app"},
+        mixed: {"101": None}, fee: {"101": None}, positive: {}, empty: {}, shared: {},
+        card: {"102": "cards"}, branch: {"109": "branches"},
+        website: {"108": None}, loan: {"105": None}, chat: {"109": None},
+        split: {"101": None, "108": "mobile_app"},
+    }
+    dispatch(len(expected_routes) - 1)
     open_tasks = None
     log = tmp / "worker.log"
     with log.open("w") as stream, subprocess.Popen(
@@ -117,13 +124,13 @@ def exercise(client, broker, env, tmp):
             def finished():
                 records = log.read_text()
                 return (f"message_id={message_id} review_id={result['review_id']} redelivered=True" in records
-                        and records.count("completed review_id=") == 5)
+                        and records.count("completed review_id=") == len(expected_routes))
             until(finished, worker)
             if directory := os.environ.get("ISFEED_OPEN_PACKET"):
                 from verification.live_open import submit_open
                 expected_report = json.loads(Path(os.environ["ISFEED_ML_REPORT"]).read_text())
                 open_tasks = submit_open(client, dispatch, directory, expected_report)
-                until(lambda: log.read_text().count("completed review_id=") == 5 + len(open_tasks),
+                until(lambda: log.read_text().count("completed review_id=") == len(expected_routes) + len(open_tasks),
                       worker, timeout=360)
         finally:
             if worker.poll() is None:
@@ -134,7 +141,26 @@ def exercise(client, broker, env, tmp):
                     worker.kill()
             print(log.read_text(), flush=True)
     assert worker.returncode == 0
-    assert snapshot(mixed) == before
+    assert snapshot(routed) == before
+    expected = {}
+    for path, routes in expected_routes.items():
+        response = get(path + "/result")
+        decisions = response["routing"]
+        assert {d["topic_id"]: d["direction"] for d in decisions} == routes, response
+        assert {p["topic_id"] for p in response["pairs"] if p["sentiment"] == "negative"} == routes.keys()
+        assert {d["topic_id"] for d in response["case_drafts"]} == {t for t, v in routes.items() if v}
+        for decision in decisions:
+            assert decision["unrouted_negative"] == (decision["direction"] is None)
+            assert bool(decision["case_id"]) == bool(decision["direction"])
+            if decision["case_id"]:
+                expected[decision["case_id"]] = (response["review_id"], decision["direction"])
+    fragments, assignments, mixed_result = snapshot(mixed)
+    assert [(f["start"], f["end"], f["sentiment"]) for f in fragments] == [
+        (0, 29, "positive"), (31, 47, "negative"), (49, 63, "negative")]
+    assert [(a["topic_id"], a["complaint_id"]) for a in assignments] == [
+        ("108", None), ("101", "1001"), (None, None)]
+    assert mixed_result["pairs"] == [{"topic_id": "101", "sentiment": "negative"},
+                                     {"topic_id": "108", "sentiment": "positive"}]
     assert get(positive + "/result")["pairs"] == [{"topic_id": "108", "sentiment": "positive"}]
     assert get(empty + "/result")["pairs"] == []
     assert get(empty + "/fragments") == get(empty + "/assignments") == []
@@ -147,37 +173,50 @@ def exercise(client, broker, env, tmp):
     assert [f["sentiment"] for f in fee_spans] == ["positive", "negative"], fee_spans
     assert [(a["topic_id"], a["complaint_id"]) for a in fee_links] == [("101", None), ("101", "1002")]
     assert fee_result["pairs"] == [dict(topic_id="101", sentiment="negative")]
-    assert fee_result["case_drafts"] == [dict(topic_id="101", complaint_ids=["1002"],
-                                              fragment_ids=[fee_spans[1]["fragment_id"]])]
     dashboard = "analytics/dashboard?date_from=2026-12-19&date_to=2026-12-19"
     analytics = get(dashboard)["selected"]
-    assert (analytics["reviews"], analytics["positive"], analytics["negative"], analytics["complaints"]) == (5, 3, 2, 2)
+    assert (analytics["reviews"], analytics["positive"], analytics["negative"]) == (12, 3, 9), analytics
+    assert analytics["registered_cases"] == len(expected) == 5 and analytics["unrouted_negatives"] == 6
     transfers = get(dashboard + "&topic_id=101")["selected"]
-    assert (transfers["reviews"], transfers["positive"], transfers["negative"]) == (2, 0, 2)
-    bg = broker.connect("background_worker").channel()
-    repo = InMemoryCaseRepository({"101": [OwnerCandidate("test-owner", 0)]})
+    assert (transfers["reviews"], transfers["positive"], transfers["negative"]) == (3, 0, 3)
+    assert transfers["unrouted_negatives"] == 3 and not transfers["registered_cases"]
+    bg_connection = broker.connect("background_worker")
+    bg = bg_connection.channel()
+    store = Store(env["ISFEED_DB"])
     notifications = RecordingNotifyPort()
-    handler = CaseEventConsumer(repo, SlaCalculator(FixedHoursSla(24)), PrimaryOwnerStrategy(),
-                                NotificationDispatcher(EmailOnlyChannel(), notifications))
-    expected = {result["review_id"], fee_result["review_id"]}
     events = []
-    for _ in range(2):
-        delivery = bg.basic_get("cases.events")
-        assert delivery is not None
-        SchemaValidation("cases.events").validate(delivery.message)
+    validation = SchemaValidation("cases.events")
+    # Complete the assignment, then drop the AMQP channel before the ACK.
+    first = bg.basic_get("cases.events")
+    validation.validate(first.message)
+    first_assignment = handle_registered(store, first.body, notifications)
+    assert first_assignment is not None
+    bg.close()
+    bg = bg_connection.channel()
+    store = Store(store.path)
+    redelivered = False
+    for _ in range(len(expected)):
+        delivery, assigned = consume_one(bg, validation, store, notifications)
         event = delivery.body
-        assert event["review_id"] in expected and event["direction"] == "101"
-        expected.remove(event["review_id"])
-        assigned = handler.handle(event)
-        assert assigned.owner_id == "test-owner"
+        assert expected.pop(event["case_id"]) == (event["review_id"], event["direction"])
+        if event == first.body:
+            assert delivery.redelivered and delivery.message.message_id == first.message.message_id
+            assert assigned is None
+            redelivered = True
+            assigned = first_assignment
+        assert assigned.owner_id == "demo-" + event["direction"]
         assert assigned.due_at == datetime.fromisoformat(event["occurred_at"]) + timedelta(hours=24)
         events.append(dict(event=event, owner=assigned.owner_id, due_at=assigned.due_at.isoformat()))
-        assert handler.handle(event) is None and len(notifications.sent) == len(events)
-        bg.basic_ack(delivery.delivery_tag)
+        # A fresh adapter and a new connection to the same database must deduplicate.
+        assert handle_registered(Store(store.path), event, notifications) is None
+        detail = get("cases/" + event["case_id"])
+        assert detail["owner_id"] == assigned.owner_id and detail["version"] == 2
+        assert datetime.fromisoformat(detail["due_at"]) == assigned.due_at
+    assert redelivered and len(notifications.sent) == len(events)
     open_report = None
     if open_tasks:
         from verification.live_open import verify_open
-        open_report = verify_open(get, bg, open_tasks, expected_report)
+        open_report = verify_open(get, bg, open_tasks, expected_report, store)
     assert bg.basic_get("cases.events") is None
     bg.close()
     dispatch(0)
@@ -187,7 +226,9 @@ def exercise(client, broker, env, tmp):
         "status": "PASS",
         "packages": {name: version(name) for name in ("torch", "transformers", "numpy", "pika", "fastapi")},
         "message_id": message_id, "redelivered": True, "result_unchanged": True,
-        "fragments": fragments, "assignments": assignments, "result": result,
+        "case_event_redelivered": redelivered, "scenarios": len(expected_routes), "fragments": before[0], "assignments": before[1], "result": result,
+        "mixed": dict(fragments=fragments, assignments=assignments, result=mixed_result),
+        "split": get(split + "/result"),
         "shared": dict(fragments=shared_spans, assignments=shared_links, result=shared_result),
         "fee": dict(fragments=fee_spans, assignments=fee_links, result=fee_result),
         "analytics": analytics, "transfers": transfers, "events": events,
