@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .privacy import ProtectedText
+
 Identifier = Annotated[str, Field(min_length=1)]
 Sentiment = Literal["positive", "negative", "neutral"]
 Status = Literal["queued", "awaiting_topics", "completed", "failed"]
@@ -14,9 +16,9 @@ class Contract(BaseModel):
 
 class Review(Contract):
     review_id: Identifier
-    text: Annotated[str, Field(min_length=1)]
+    text: Annotated[ProtectedText, Field(min_length=1)]
     published_at: date | datetime
-    title: str | None = None
+    title: ProtectedText | None = None
     rating: Annotated[float, Field(allow_inf_nan=False)] | None = None
     url: str | None = None
 
@@ -111,9 +113,25 @@ class RouteSettings(Contract):
 
 
 class TopicRoute(RouteSettings):
+    allowed_direction: Direction | None = None
     topic_id: Identifier
     name: str
     owner_id: str | None
+
+
+class RouteEdit(RouteSettings):
+    """Compare the original snapshot and update route and owner together."""
+    expected: TopicRoute
+    owner_id: Identifier = Field(pattern=r"^\S+$")
+    direction: Direction
+
+
+CaseStatus = Literal["new", "in_progress", "on_review", "rejected", "closed", "escalated"]
+
+
+class RecentEvent(Contract):
+    at: datetime
+    to_status: CaseStatus
 
 
 class FeedbackCase(Contract):
@@ -133,7 +151,21 @@ class FeedbackCase(Contract):
     version: int
 
 
+class CaseSummary(FeedbackCase):
+    preview: str
+    recent_events: list[RecentEvent] = Field(default_factory=list)
+
+
+class CaseEvent(Contract):
+    at: datetime
+    from_status: str | None
+    to_status: str
+    author_id: str
+    reason: str | None
+
+
 class CaseDetail(FeedbackCase):
+    history: list[CaseEvent] = []
     review_text: str
     fragment_ids: list[str]
     complaint_ids: list[str]

@@ -36,7 +36,8 @@ def eligible(topic, quotes):
 
 
 def routes(db):
-    return [TopicRoute(**dict(row, auto_create_case=bool(row["auto_create_case"]))) for row in db.execute("""
+    return [TopicRoute(**dict(row, auto_create_case=bool(row["auto_create_case"])),
+                       allowed_direction=DEFAULTS.get(row["topic_id"])) for row in db.execute("""
         SELECT t.topic_id, t.name, t.direction, t.auto_create_case, t.reaction_hours, d.owner_id
         FROM topic t LEFT JOIN product_direction d ON t.direction=d.direction ORDER BY t.topic_id
     """)]
@@ -99,7 +100,10 @@ def register(db, review_id, *, pending=None):
                 """, (cid, review_id, topic, row["direction"], created, row["owner_id"], row["reaction_hours"]))
             else:
                 reason = "outside_scope"
-        db.execute("UPDATE review_topic SET routing_reason=? WHERE review_id=? AND topic_id=?",
-                   (reason, review_id, topic))
+        query = ("UPDATE public.review_topic SET routing_reason=? WHERE review_id="
+                 "(SELECT uid FROM reviews WHERE review_id=?) AND topic_id=?"
+                 if getattr(db, 'postgres', False) else
+                 "UPDATE review_topic SET routing_reason=? WHERE review_id=? AND topic_id=?")
+        db.execute(query, (reason, review_id, topic))
         if pending and reason != "registered":
             db.execute("UPDATE case_outbox SET suppressed=1 WHERE case_id=?", (pending["case_id"],))

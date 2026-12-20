@@ -1,4 +1,10 @@
-# REST API отзывов
+# Бэкенд ISFeedBank
+
+Для общего стенда меняйте [BE_Daev_Sprint3/review_api](BE_Daev_Sprint3/review_api) и [BE_Daev_Sprint3/app](BE_Daev_Sprint3/app). [Dockerfile](../../../deploy/Dockerfile) собирает API из этих каталогов.
+
+## Ранний учебный REST API
+
+Пример в `BECode/review_api` сохранён для проверки первой интеграции с ML. На общий стенд он не попадает.
 
 [Сквозной запуск ML и REST](../../../docs/ml/integration.md) описывает форматы, тестовую базу и подключение обработчика.
 Запускайте команды из `src/individual/BECode` в окружении Python 3.10+.

@@ -7,7 +7,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt pytest httpx
 $env:ISFEED_DB = "$PWD\reviews.sqlite3"
-python -m pytest -q
+python -m pytest -q tests/test_api.py tests/test_dq_integration.py
 python -m uvicorn review_api.app:app --host 127.0.0.1 --port 8000
 ```
 Swagger: http://127.0.0.1:8000/docs. Примеры JSON в examples; исходный README описывает REST и импорт CSV. В Linux можно выполнить `bash examples/run.sh` при запущенном сервере на новой БД. Тесты не требуют сервера.
@@ -31,4 +31,4 @@ python dispatch_amqp.py
 Пакетный запуск BG через `python consume_cases.py` требует DQ, BGCode и docs в PYTHONPATH, а также той же ISFEED_DB. Он назначает владельца и срок в SQLite. Уведомления остаются в памяти. [Команды запуска](../../../../docs/ml/worker.md#ручной-запуск).
 
 ## Ограничения
-Это локальный MVP, не production: SQLite, без IAM/JWT, PostgreSQL, Redis, полной статусной модели обращений и автоматического обезличивания. Общий продуктовый OpenAPI не реализован полностью. Не публиковать сервис в интернет. Архитектурный BEApiTest.py не является запускаемым модулем. Схема AMQP требует UUID, целую оценку и дату со смещением; старые REST ID не преобразуются молча. Для проверки новой версии на чистой базе используйте [сквозной тест](../../../../docs/ml/worker.md).
+При таком запуске REST работает локально на SQLite. Инструкции для общей панели с PostgreSQL, Redis и шлюзом с паролем, а также для полного набора тестов находятся в [deploy](../../../../deploy/README.md). Общий продуктовый OpenAPI не реализован полностью. Не публиковать сервис в интернет. Архитектурный BEApiTest.py не является запускаемым модулем. Схема AMQP требует UUID, целую оценку и дату со смещением; старые REST ID не преобразуются молча. Для проверки новой версии на чистой базе используйте [сквозной тест](../../../../docs/ml/worker.md).

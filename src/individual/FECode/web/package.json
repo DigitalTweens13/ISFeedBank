@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
-    "start": "npm run build && npm run preview:mobile && cd .. && ./Запустить.command",
+    "start": "npm run build && npm run preview:mobile && cd ../../../../deploy && ./Запустить.command",
     "preview:mobile": "node mobile/preview.mjs",
     "test": "node --test tests/*.test.mjs W05/*.test.mjs",
-    "test:sync": "npm run build && npm run preview:mobile && cd .. && . ./env.sh && python tests/head_sync.py",
-    "test:e2e": "npm run build && npm run preview:mobile && cd .. && . ./env.sh && python tests/recovery.py && python tests/e2e.py && python tests/pb05.py"
+    "test:sync": "npm run build && npm run preview:mobile && cd ../../../../deploy && . ./env.sh && python tests/head_sync.py",
+    "test:e2e": "npm run build && npm run preview:mobile && cd ../../../../deploy && . ./env.sh && python tests/recovery.py && python tests/e2e.py && python tests/pb05.py"
   },
   "dependencies": {
     "react": "19.3.1",
