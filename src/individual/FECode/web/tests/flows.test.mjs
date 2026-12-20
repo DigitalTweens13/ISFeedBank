@@ -10,7 +10,7 @@ import {
   escalated,
   validateRoute,
 } from '../mobile/flow.ts'
-import { reuseAcceptedIds, prepareBatch, inspectBatch, batchStage } from '../src/batch.ts'
+import { prepareBatch, inspectBatch, batchStage } from '../src/batch.ts'
 const owner = { direction: 'cards', owner: 'demo-cards', role: 'product_owner' }
 const head = { ...owner, role: 'head_of_direction' }
 const entries = exampleTickets(Date.parse('2026-12-19T10:00:00Z'))
@@ -127,18 +127,11 @@ test('W06 and M01 keep newer versions and cache only complete detail', async () 
   assert.equal(hasDetail(refreshed[1]), false)
 })
 
-test('W02 correcting a conflict reuses only unchanged accepted automatic IDs', async () => {
+test('W02 retry of a corrected file has stable IDs independent of earlier rejected uploads', async () => {
   const auto = { published_at: '2026-12-19T18:00:00Z', rating: 5, text: 'Быстро привезли карту.' }
-  const before = (await prepareBatch({ reviews: [auto, auto, auto, auto] }, false)).entries
-  const next = (
-    await prepareBatch(
-      { reviews: [auto, { ...auto, rating: 3 }, { ...auto, external_id: 'custom' }, auto] },
-      false,
-    )
-  ).entries
-  const fixed = reuseAcceptedIds(next, before.slice(0, 3))
-  assert.notEqual(before[0].id, next[0].id)
-  assert.equal(fixed[0].id, before[0].id)
-  assert.equal(fixed[0].externalId, before[0].externalId)
-  assert.deepEqual(fixed.slice(1), next.slice(1))
+  const rejected = await prepareBatch({ reviews: [auto, auto] }, false)
+  const fixed = { reviews: [auto, { ...auto, rating: 3 }] }
+  const next = await prepareBatch(fixed, false)
+  assert.notEqual(rejected.entries[0].id, next.entries[0].id)
+  assert.deepEqual(next, await prepareBatch(fixed, false))
 })

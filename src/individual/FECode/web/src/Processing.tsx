@@ -125,9 +125,9 @@ function Results({ result }: { result: Summary }) {
     ],
     [
       'timer',
-      'Реакция в срок',
+      'В срок среди реакций',
       total.measured ? number(total.onTime) + ' из ' + number(total.measured) : 'Нет данных',
-      total.measured ? percent(total.sla) + ' в пределах срока' : 'Нет реакций со сроком',
+      total.measured ? percent(total.sla) + ' от реакций со сроком' : 'Нет реакций со сроком',
     ],
   ] as const
   return (
@@ -151,7 +151,8 @@ function Results({ result }: { result: Summary }) {
         <h2>Обработка по направлениям</h2>
         {total.received > 0 && (
           <p className="caseCaption">
-            Взяли в работу {number(total.answered)} из {number(total.received)} поступивших за период.
+            Взяли в работу {number(total.answered)} из {number(total.received)} поступивших за период.{' '}
+            Просрочено без реакции на момент отчёта — {number(total.overdue)}.
           </p>
         )}
         <table className="directionTable" aria-label="Обработка по направлениям">
@@ -160,7 +161,7 @@ function Results({ result }: { result: Summary }) {
               <th>Направление</th>
               <th>Поступило</th>
               <th>Взято в работу</th>
-              <th>В срок</th>
+              <th>В срок среди реакций</th>
               <th>Закрыто</th>
               <th>Первая реакция</th>
             </tr>
@@ -176,7 +177,7 @@ function Results({ result }: { result: Summary }) {
                 </td>
                 <td data-label="Поступило">{number(r.received)}</td>
                 <td data-label="Взято в работу">{number(r.answered)}</td>
-                <td data-label="В срок">{r.sla === null ? '—' : percent(r.sla)}</td>
+                <td data-label="В срок среди реакций">{r.sla === null ? '—' : percent(r.sla)}</td>
                 <td data-label="Закрыто">{number(r.closed)}</td>
                 <td data-label="Первая реакция">{reaction(r.mean)}</td>
               </tr>

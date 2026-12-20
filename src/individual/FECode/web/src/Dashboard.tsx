@@ -44,7 +44,8 @@ export function Dashboard(
                   r.reviews,
                   ...tones.map((t) => r[t]),
                 ]),
-                ['Всего уникальных отзывов', n, ...tones.map((t) => s.total[t])],
+                ['Всего уникальных отзывов', n, '', '', ''],
+                ['Оценки по темам', '', ...tones.map((t) => s.total[t])],
               ]
             : undefined
         }

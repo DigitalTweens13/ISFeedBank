@@ -79,9 +79,9 @@ def test_failure(desk):
     store,c,path,cmd,due=desk
     event=dict(review_id=str(uuid4()),source='file_import',rating=3,
                text='Новый отзыв',published_at='2026-12-19T13:00:00+03:00')
-    assert c.post('/api/v1/labeling-tasks',json=event).status_code==202
+    assert c.post('/api/v1/labeling-tasks',headers=session_headers(c,'cx_analyst'),json=event).status_code==202
     queue=iter([(SimpleNamespace(delivery_tag=1),None,json.dumps(event)),(None,None,None)])
     ack=[]
     drain_failures(SimpleNamespace(basic_get=lambda **_:next(queue),basic_ack=lambda delivery_tag:ack.append(delivery_tag)),store)
     assert store.get_job(event['review_id']).status=='failed' and ack==[1]
-    assert c.post('/api/v1/labeling-tasks',json=event|dict(rating=1)).status_code==409
+    assert c.post('/api/v1/labeling-tasks',headers=session_headers(c,'cx_analyst'),json=event|dict(rating=1)).status_code==409

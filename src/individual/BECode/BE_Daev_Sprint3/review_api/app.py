@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from .access import Actor, Sessions, router as session_router
@@ -11,7 +11,15 @@ from .outbox import LabelingInput, enqueue
 from .store import Conflict, MissingJob, Store, default_store
 
 
-def create_app(store: Store | None = None) -> FastAPI:
+def require_analyst(actor: Actor):
+    actor.require('cx_analyst')
+
+
+def create_app(store: Store | None = None, *, interactive=False) -> FastAPI:
+    # The standalone integration harness accepts machine fixtures. The panel
+    # always requires a user session, including on the legacy upload paths.
+    intake = [Depends(require_analyst)] if interactive else []
+
     @asynccontextmanager
     async def lifespan(app):
         app.state.store = store if store is not None else default_store()
@@ -36,11 +44,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     result_errors = {404: {"description": "Job not found"}, 409: {"description": "Invalid job state"}}
 
-    @app.post("/api/v1/reviews", status_code=202, tags=["Reviews"])
+    @app.post("/api/v1/reviews", dependencies=intake, status_code=202, tags=["Reviews"])
     def submit(review: Review, request: Request) -> Job:
         return request.app.state.store.submit(review)
 
-    @app.post("/api/v1/labeling-tasks", status_code=202, tags=["AMQP bridge"])
+    @app.post("/api/v1/labeling-tasks", dependencies=intake, status_code=202, tags=["AMQP bridge"])
     def submit_labeling(item: LabelingInput, request: Request) -> Job:
         return enqueue(request.app.state.store, item)
 

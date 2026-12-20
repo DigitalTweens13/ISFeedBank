@@ -113,23 +113,6 @@ export function inspectBatch(json: unknown, demo: boolean, batchKey?: string) {
   }
   return { entries, errors, generated }
 }
-// Only carry over accepted lines of the package being corrected. Equal text alone is not an ID.
-export function reuseAcceptedIds(next: Entry[], accepted: Entry[]) {
-  const prior = new Map(accepted.filter((r) => r.automatic).map((r) => [r.line, r]))
-  return next.map((row) => {
-    const old = prior.get(row.line)
-    if (
-      !row.automatic ||
-      !old ||
-      row.text !== old.text ||
-      row.rating !== old.rating ||
-      row.source !== old.source ||
-      row.publishedAt !== old.publishedAt
-    )
-      return row
-    return { ...row, id: old.id, externalId: old.externalId }
-  })
-}
 export function batchStage(rows: Entry[], expected: number) {
   if (rows.some((r) => r.status === 'failed')) return 'failed'
   if (!expected || rows.length < expected) return 'received'
