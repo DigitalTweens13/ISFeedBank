@@ -27,6 +27,16 @@ echo "$report"
 
 [Скрипт](../../scripts/check_ml_pipeline.sh) сначала запускает тесты API, DQ, BG и ML. Затем создаёт отдельный RabbitMQ 3.13 со случайным портом на loopback, временную SQLite и Uvicorn. При выходе останавливает свой контейнер. [Живой сценарий](../../src/individual/MLCode/verification/live_worker.py) намеренно завершает первый дочерний процесс перед ACK. Запускайте его через скрипт в изоляции. Отчёт печатается в stdout. Для записи в файл задайте новый путь в `ISFEED_TEST_REPORT`, существующий файл не перезаписывается.
 
+### Доступ к обращениям в проверках
+
+[Клиент проверки](../../src/individual/MLCode/verification/live_api.py) запрашивает учебную сессию через `POST /api/v1/demo/session`. Для списка до и после назначения он использует роль `cx_analyst`, для каждой карточки — `head_of_direction` с направлением проверенного события. Заголовок `Authorization: Bearer …` действует только для конкретного запроса и последующего выхода через `DELETE /api/v1/demo/session`. Воркер, запросы заданий, аналитика и отчёт токен не получают.
+
+Из корня репозитория запустите быструю проверку без Docker и моделей. Она использует временную SQLite, тестовый клиент FastAPI, брокер в памяти и синтетический отзыв по двум направлениям. Проверяются в том числе отказ при чужом направлении, неверном JWT и отзыве сессии.
+
+```bash
+(cd deploy && . ./env.sh && python -m unittest verification.test_case_access -v)
+```
+
 ## Что именно проверено 19 декабря 2026 года
 
 Прошли 26 тестов API, 77 DQ, 17 BG и 58 тестов ML и воркера. Живой прогон использовал обе модели, RabbitMQ, API, общую временную SQLite и обработчик BG. Уведомления записаны в память.
@@ -94,7 +104,15 @@ for item in fragments assignments result case-events; do
   curl -fsS "$ISFEED_API/jobs/$id/$item" | python -m json.tool --no-ensure-ascii
 done
 (cd "$BE" && python consume_cases.py)
-curl -fsS "$ISFEED_API/cases?review_id=$id"
+(cd "$ROOT/src/individual/MLCode" && python - "$id" <<'PYTHON'
+import json, os, sys
+import httpx
+from verification.live_api import VerificationAPI
+
+with httpx.Client(base_url=os.environ["ISFEED_API"], trust_env=False) as client:
+    print(json.dumps(VerificationAPI(client).cases(review_id=sys.argv[1]), ensure_ascii=False))
+PYTHON
+)
 curl -fsS "$ISFEED_API/analytics/unrouted-negatives?date_from=2026-12-19&date_to=2026-12-19"
 curl -fsS "$ISFEED_API/analytics/dashboard?date_from=2026-12-19&date_to=2026-12-19"
 ```

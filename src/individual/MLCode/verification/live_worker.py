@@ -22,6 +22,7 @@ from review_api.bg_adapter import handle_registered
 from review_api.store import Store
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
 from message_broker.rabbitmq import build_rabbit_broker
+from verification.live_api import VerificationAPI
 
 ML = Path(__file__).resolve().parents[1]
 BE = ML.parent / "BECode" / "BE_Daev_Sprint3"
@@ -71,8 +72,8 @@ def exercise(client, broker, env, tmp):
                                          text=True, timeout=30)
         assert result.strip() == f"Published: {count}", result
 
-    def get(path):
-        return client.get(path).raise_for_status().json()
+    api = VerificationAPI(client)
+    get = api.get
 
     def snapshot(path):
         return [get(path + suffix) for suffix in ("/fragments", "/assignments", "/result")]
@@ -209,14 +210,14 @@ def exercise(client, broker, env, tmp):
         events.append(dict(event=event, owner=assigned.owner_id, due_at=assigned.due_at.isoformat()))
         # A fresh adapter and a new connection to the same database must deduplicate.
         assert handle_registered(Store(store.path), event, notifications) is None
-        detail = get("cases/" + event["case_id"])
+        detail = api.case(event["case_id"], event["direction"])
         assert detail["owner_id"] == assigned.owner_id and detail["version"] == 2
         assert datetime.fromisoformat(detail["due_at"]) == assigned.due_at
     assert redelivered and len(notifications.sent) == len(events)
     open_report = None
     if open_tasks:
         from verification.live_open import verify_open
-        open_report = verify_open(get, bg, open_tasks, expected_report, store)
+        open_report = verify_open(api, bg, open_tasks, expected_report, store)
     assert bg.basic_get("cases.events") is None
     bg.close()
     dispatch(0)
