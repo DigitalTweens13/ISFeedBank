@@ -2,7 +2,7 @@
 
 [Дневник экспериментов](../experiments.md)
 
-Команды исследовательских прогонов приведены для воспроизведения после извлечения [локального архива](../experiments.md#как-повторять-эксперименты). Запускайте их из `src/individual/MLCode`, если в записи не указан другой каталог. Пути к CSV и весам подставьте для своего стенда.
+Команды исследовательских прогонов приведены для воспроизведения после извлечения [локального архива](../experiments.md#как-повторять-эксперименты). Запускайте их из `src/individual/MLCode`, если в записи не указан другой каталог. Имена файлов результатов в тексте относятся к локальным материалам экспериментов, которые не входят в Git. Переменные окружения для команд перечислены в [дневнике](../experiments.md#как-повторять-эксперименты).
 
 
 <a id="report"></a>
@@ -69,7 +69,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 python -m review_topics.benchmark \
 
 В ТЗ пороги Ц2 составляют минимум 95% отзывов с темой и максимум 15% с темой «Прочее». Для Ц3 требуются micro-F1 тем от 0,70 и контрольная выборка из минимум 300 отзывов с согласованной двойной разметкой.
 
-В сравнении использованы 100 отзывов разработки из `review_annotation/split_ids.json` версии `cx3-ids-v1`. Агент 1 выделил 908 фрагментов, включая исходные смещения CRLF. Два отзыва не дали фрагментов. Для 50 отзывов одна ручная проверка дала пробные наборы тем в `development_topics.json`. Первые 40 использованы для настройки, последние 10 — только для проверки. Тексты и ответы 300 приёмочных отзывов в подборе не использовались.
+В сравнении использованы 100 отзывов разработки из `review_annotation/split_ids.json` версии `cx3-ids-v1`. Модуль разметки выделил 908 фрагментов, включая исходные смещения CRLF. Два отзыва не дали фрагментов. Для 50 отзывов одна ручная проверка дала пробные наборы тем в `development_topics.json`. Первые 40 использованы для настройки, последние 10 — только для проверки. Тексты и ответы 300 приёмочных отзывов в подборе не использовались.
 
 Для кластеризации восстановлена матрица старого эксперимента из 2 881 фрагмента 256 отзывов обучающего CSV. На каждом энкодере k-means и e-means получают одну нормированную матрицу, одинаковое значение k и те же стартовые центроиды при seed 42. Проверены k = 8, 12, 20 и пороги 0,45, 0,60, 0,70, 0,80, 0,90. Правило сопоставления задано до подсчёта качества. Центроид индуцированного кластера получает канонический ID ближайшего прототипа из четырёх синтетических примеров темы. Несколько кластеров могут перейти в один ID. Ручные метки отзывов не участвуют в этом отображении.
 
@@ -115,7 +115,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 python -m review_topics.benchmark \
 
 ### Правила Ц2 и Ц3
 
-Согласовано с агентами разметки и API. Знаменатель обоих критериев Ц2 — все уникальные `review_id` замороженного прогона, включая отзывы без фрагментов. Охват — доля отзывов хотя бы с одним непустым ID. Доля «Прочее» — доля отзывов с явным `other_topic_id` из каталога. Дополнительно считаются предметный охват без «Прочее», доля отзывов без темы и охват фрагментов. Отказ `null` сам по себе влияет только на охват фрагментов. «Прочее» имеет ID 100 и назначается одному реальному фрагменту только у отзыва без предметной темы. При пустом списке фрагментов тем нет. В пробной ручной разметке два служебных отзыва помечены «Прочее», что учитывается как два пропуска по принятому справочнику.
+Знаменатель обоих критериев Ц2 — все уникальные `review_id` замороженного прогона, включая отзывы без фрагментов. Охват — доля отзывов хотя бы с одним непустым ID. Доля «Прочее» — доля отзывов с явным `other_topic_id` из каталога. Дополнительно считаются предметный охват без «Прочее», доля отзывов без темы и охват фрагментов. Отказ `null` сам по себе влияет только на охват фрагментов. «Прочее» имеет ID 100 и назначается одному реальному фрагменту только у отзыва без предметной темы. При пустом списке фрагментов тем нет. В пробной ручной разметке два служебных отзыва помечены «Прочее», что учитывается как два пропуска по принятому справочнику.
 
 Micro-F1 рассчитывается по уникальным парам `(review_id, topic_id)`. На уровне фрагментов сохраняются все тональности. При нескольких фрагментах одной темы тональность пары определяется правилом `negative_priority_v1` с порядком negative, positive, neutral. Для этой метрики тональность не влияет на совпадение темы. Для оценки полноты негатива отсутствие эталонной отрицательной темы считается FN.
 
@@ -135,14 +135,14 @@ Micro-F1 рассчитывается по уникальным парам `(rev
 ```bash
 PYTHON=python
 "$PYTHON" -m review_topics.quality_cli prepare-training \
-  /home/dardepml/Downloads/final_review_dataset_extended.csv /tmp/quality-train.json
+  "$TRAIN_CSV" "$WORK/quality-train.json"
 "$PYTHON" -m review_topics.quality_cli prepare \
-  /home/dardepml/Downloads/all_reviews.csv review_annotation/split_ids.json \
-  /tmp/quality-dev.json --split development
+  "$SOURCE" review_annotation/split_ids.json \
+  "$WORK/quality-dev.json" --split development
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 "$PYTHON" -m review_topics.quality_benchmark \
-  /tmp/quality-train.json /tmp/quality-dev.json review_annotation/split_ids.json \
-  --model /path/to/USER2-base --encoder deepvk/USER2-base \
-  --revision 94bbff0cc696f26dc93b275fc874657727df0c29 --output /tmp/quality-base
+  "$WORK/quality-train.json" "$WORK/quality-dev.json" review_annotation/split_ids.json \
+  --model "$TOPIC_ENCODER" --encoder deepvk/USER2-base \
+  --revision 94bbff0cc696f26dc93b275fc874657727df0c29 --output "$WORK/quality-base"
 "$PYTHON" -m unittest -q
 ```
 
@@ -203,10 +203,10 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=4 "$PYTHON" -m review_topics.quality_benc
 
 ```bash
 python -m review_topics.quality_cli prepare \
-  /home/dardepml/Downloads/all_reviews.csv review_annotation/split_ids.json \
-  /tmp/isfeed-audit-dev.json --split development
+  "$SOURCE" review_annotation/split_ids.json \
+  "$WORK/isfeed-audit-dev.json" --split development
 python -m review_topics.clause_experiment \
-  /tmp/isfeed-audit-dev.json review_annotation/split_ids.json /tmp/isfeed-audit-v2-results.json
+  "$WORK/isfeed-audit-dev.json" review_annotation/split_ids.json "$WORK/isfeed-audit-v2-results.json"
 python -m unittest -q
 ```
 
@@ -252,10 +252,10 @@ python -m unittest -q
 
 ```bash
 python -m review_topics.quality_cli prepare \
-  /home/dardepml/Downloads/all_reviews.csv review_annotation/split_ids.json \
-  /tmp/isfeed-context-dev.json --split development
+  "$SOURCE" review_annotation/split_ids.json \
+  "$WORK/isfeed-context-dev.json" --split development
 python -m review_topics.context_candidate \
-  /tmp/isfeed-context-dev.json review_annotation/split_ids.json /tmp/isfeed-context-results.json
+  "$WORK/isfeed-context-dev.json" review_annotation/split_ids.json "$WORK/isfeed-context-results.json"
 python -m unittest -q
 ```
 
@@ -266,7 +266,7 @@ python -m unittest -q
 
 ## Кандидаты до порога и проверка переранжирования
 
-Интеграцию не рекомендовали. Лучший вариант на 50 ранее размеченных dev-отзывах восстановил одну негативную тему, сохранил число лишних пар и дал F12 0,834. На 20 свежих открытых dev-отзывах F12 остался 0,867, но охват тем негативных пар не вырос. Заранее заданный критерий передачи требовал и прироста охвата относительно v3, и F12 не ниже 0,70.
+Интеграцию не рекомендовали. Лучший вариант на 50 ранее размеченных dev-отзывах восстановил одну негативную тему, сохранил число лишних пар и дал F12 0,834. На 20 свежих открытых dev-отзывах F12 остался 0,867, но охват тем негативных пар не вырос. Заранее заданный критерий включения в основной сценарий требовал и прироста охвата относительно v3, и F12 не ниже 0,70.
 
 ### Recall до порога
 
@@ -318,10 +318,10 @@ F12 — micro-F1 по уникальным парам «отзыв, тема». 
 
 ```bash
 python -m review_topics.quality_cli prepare \
-  /home/dardepml/Downloads/all_reviews.csv review_annotation/split_ids.json \
-  /tmp/rerank-dev.json --split development
+  "$SOURCE" review_annotation/split_ids.json \
+  "$WORK/rerank-dev.json" --split development
 python -m review_topics.rerank_experiment \
-  /tmp/rerank-dev.json review_annotation/split_ids.json /tmp/rerank-output.json
+  "$WORK/rerank-dev.json" review_annotation/split_ids.json "$WORK/rerank-output.json"
 python -m unittest -q review_topics.test_rerank_experiment
 ```
 
@@ -360,7 +360,7 @@ python -m unittest -q review_topics.test_rerank_experiment
 
 ### Единственный вариант
 
-Обычное назначение выше порога 0,65 выполняется первым. Для сегмента из четырёх и более слов без явных тематических признаков допускаются до трёх ещё отсутствующих у отзыва тем с косинусом **[0,55; 0,65)**, по смешанному рангу. Служебные приглашения исключены из дополнительного допуска. Замороженный `BAAI/bge-reranker-v2-m3` оценивает пару из дословного сегмента и названия с описанием темы. Победитель добавляется при логите не ниже −8 и перевесе не менее 0,75 над вторым кандидатом, если второй есть. Параметры фиксированы перед прогоном. Предварительная тональность не участвует в допуске, оценке или отборе темы внутри сегмента. После отбора наследуется тональность исходного сегмента. При нескольких свидетельствах одной новой темы действуют приоритет негатива и выбор лучшего балла. Исходные предметные пары сохраняются.
+Обычное назначение выше порога 0,65 выполняется первым. Для сегмента из четырёх и более слов без явных тематических признаков допускаются до трёх ещё отсутствующих у отзыва тем с косинусом **0,55; 0,65)**, по смешанному рангу. Служебные приглашения исключены из дополнительного допуска. Замороженный `BAAI/bge-reranker-v2-m3` оценивает пару из дословного сегмента и названия с описанием темы. Победитель добавляется при логите не ниже −8 и перевесе не менее 0,75 над вторым кандидатом, если второй есть. Параметры фиксированы перед прогоном. Предварительная тональность не участвует в допуске, оценке или отборе темы внутри сегмента. После отбора наследуется тональность исходного сегмента. При нескольких свидетельствах одной новой темы действуют приоритет негатива и выбор лучшего балла. Исходные предметные пары сохраняются.
 
 BGE ревизии `953dc6f` работал локально на CPU в BF16, с максимумом 256 токенов. Отдельная оценка заняла 18,15 с для 1067 пар, без загрузки модели и базового извлечения.
 
@@ -380,12 +380,12 @@ BGE ревизии `953dc6f` работал локально на CPU в BF16, �
 Из `src/individual/MLCode`. Веса передаются локальными каталогами. Выходной файл должен отсутствовать перед запуском. Машиночитаемые результаты и смещения (в архиве: `review_topics/direct_borderline_results.json`)
 
 ```bash
-PY=/tmp/isfeed-open-audit-env/bin/python
+PY="$ML_PYTHON"
 "$PY" -m review_topics.direct_borderline \
-  --source "$HOME/Downloads/all_reviews.csv" \
-  --topic-encoder /tmp/isfeed-USER2-base \
-  --reranker /tmp/isfeed-borderline-bge \
-  --output /tmp/isfeed-direct-borderline.json
+  --source "$SOURCE" \
+  --topic-encoder "$TOPIC_ENCODER" \
+  --reranker "$RERANKER" \
+  --output "$WORK/isfeed-direct-borderline.json"
 "$PY" -m unittest -q review_topics.test_direct_borderline
 ```
 
@@ -433,11 +433,11 @@ PY=/tmp/isfeed-open-audit-env/bin/python
 Из `src/individual/MLCode`. Выходной файл должен отсутствовать перед запуском. Машиночитаемые результаты (в архиве: `review_topics/direct_evidence_expansion_results.json`)
 
 ```bash
-PY=/tmp/isfeed-open-audit-env/bin/python
+PY="$ML_PYTHON"
 "$PY" -m review_topics.direct_evidence_expansion \
-  --source "$HOME/Downloads/all_reviews.csv" \
-  --topic-encoder /tmp/isfeed-USER2-base \
-  --output /tmp/isfeed-direct-expanded-evidence.json
+  --source "$SOURCE" \
+  --topic-encoder "$TOPIC_ENCODER" \
+  --output "$WORK/isfeed-direct-expanded-evidence.json"
 "$PY" -m unittest -q
 ```
 
@@ -454,7 +454,7 @@ PY=/tmp/isfeed-open-audit-env/bin/python
 
 Для каждой отсутствующей или ненегативной пары проверяются до трёх первых окон. Выбирается первое, у которого одновременно балл тематического подтверждения не ниже **0,410501** и текущий классификатор на отдельной цитате даёт `negative`. Прежние негативные пары сохраняются. Ранжирование тем и тематическая проверка не зависят от предварительной полярности. Проверено 658 пар «окно, тема» по 498 уникальным цитатам.
 
-Порог и голова унаследованы из правила, ранее замороженного на 42 исторических отзывах и группах дублей. Порог выбран по отложенным фолдам до открытой оценки. В отложенных исторических примерах карта как условие сертификата получила по теме «Карты» 0,331 и 0,241, а счёт как условие обещанного сертификата получил 0,239 по теме 106. Во всех трёх примерах эти подмены отклонены. Для темы 109 упоминание обращения в поддержку после неначисления бонусов получило 0,338 и также отклонено. Открытый эталон и прежний смысловой аудит прочитаны после сохранения прогнозов. [Замороженное правило](../../../src/individual/MLCode/verification/local_runs/topic-contrast.Z9wuqT/results/frozen_rule.json)
+Порог и голова унаследованы из правила, ранее замороженного на 42 исторических отзывах и группах дублей. Порог выбран по отложенным фолдам до открытой оценки. В отложенных исторических примерах карта как условие сертификата получила по теме «Карты» 0,331 и 0,241, а счёт как условие обещанного сертификата получил 0,239 по теме 106. Во всех трёх примерах эти подмены отклонены. Для темы 109 упоминание обращения в поддержку после неначисления бонусов получило 0,338 и также отклонено. Открытый эталон и прежний смысловой аудит прочитаны после сохранения прогнозов. [Замороженное правило (`frozen_rule.json`)
 
 ### Покрытие и восстановление
 
@@ -496,12 +496,12 @@ PY=/tmp/isfeed-open-audit-env/bin/python
 Из `src/individual/MLCode`. Эталон открытых отзывов используется только после завершения инференса. Выходной каталог создаётся локально.
 
 ```bash
-PY=/tmp/isfeed-bert-candidate-env/bin/python
+PY="$ML_PYTHON"
 OUT=$(mktemp -d verification/local_runs/target-evidence.XXXXXX)
 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 "$PY" -m review_topics.target_evidence \
-  --topic-encoder /tmp/isfeed-USER2-base \
-  --sentiment-encoder /tmp/isfeed-rubert --output "$OUT/results"
+  --topic-encoder "$TOPIC_ENCODER" \
+  --sentiment-encoder "$SENTIMENT_ENCODER" --output "$OUT/results"
 "$PY" -m unittest -q review_topics.test_target_evidence
 ```
 
-[Сохранённые прогнозы 150 отзывов](../../../src/individual/MLCode/verification/local_runs/target-evidence.gBkb5k/results/predictions.jsonl) · [Решения по окнам](../../../src/individual/MLCode/verification/local_runs/target-evidence.gBkb5k/results/decisions.jsonl) · [Координаты top-3 и эталонного аудита](../../../src/individual/MLCode/verification/local_runs/target-evidence.gBkb5k/results/coverage.json) · [Хеши и конфигурация](../../../src/individual/MLCode/verification/local_runs/target-evidence.gBkb5k/results/configuration.json)
+Сохранённые прогнозы 150 отзывов (`predictions.jsonl`) · Решения по окнам (`decisions.jsonl`) · Координаты top-3 и эталонного аудита (`coverage.json`) · Хеши и конфигурация (`configuration.json`)

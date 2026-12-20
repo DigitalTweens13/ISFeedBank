@@ -2,7 +2,7 @@
 
 [Дневник экспериментов](../experiments.md)
 
-Команды исследовательских прогонов приведены для воспроизведения после извлечения [локального архива](../experiments.md#как-повторять-эксперименты). Запускайте их из `src/individual/MLCode`, если в записи не указан другой каталог. Пути к CSV и весам подставьте для своего стенда.
+Команды исследовательских прогонов приведены для воспроизведения после извлечения [локального архива](../experiments.md#как-повторять-эксперименты). Запускайте их из `src/individual/MLCode`, если в записи не указан другой каталог. Имена файлов результатов в тексте относятся к локальным материалам экспериментов, которые не входят в Git. Переменные окружения для команд перечислены в [дневнике](../experiments.md#как-повторять-эксперименты).
 
 
 <a id="development"></a>
@@ -43,7 +43,7 @@
 
 ### Ограничение v2 при интеграции
 
-Интеграционный прогон агента 3 выявил 7 фрагментов, состоящих только из неразрывных пробелов U+00A0. Координаты соответствовали исходному тексту. В v2 очистка границ перечисляет отдельные пробельные символы и пропускает U+00A0. Исправление следует выпустить отдельной версией после текущего замера, проверив пустые фрагменты и сохранение координат у содержательных фрагментов, окружённых Unicode-пробелами.
+Интеграционный прогон выявил 7 фрагментов, состоящих только из неразрывных пробелов U+00A0. Координаты соответствовали исходному тексту. В v2 очистка границ перечисляет отдельные пробельные символы и пропускает U+00A0. Исправление следует выпустить отдельной версией после текущего замера, проверив пустые фрагменты и сохранение координат у содержательных фрагментов, окружённых Unicode-пробелами.
 
 ### Команды
 
@@ -51,9 +51,9 @@
 
 ```bash
 python -m unittest review_annotation.test_acceptance -v
-OMP_NUM_THREADS=2 python -m review_annotation --encoder /path/checkpoint --evaluate --baseline
-OMP_NUM_THREADS=2 python -m review_annotation --encoder /path/checkpoint --evaluate
-OMP_NUM_THREADS=2 python -m review_annotation.development /home/dardepml/Downloads/all_reviews.csv --encoder /path/checkpoint
+OMP_NUM_THREADS=2 python -m review_annotation --encoder "$SENTIMENT_ENCODER" --evaluate --baseline
+OMP_NUM_THREADS=2 python -m review_annotation --encoder "$SENTIMENT_ENCODER" --evaluate
+OMP_NUM_THREADS=2 python -m review_annotation.development "$SOURCE" --encoder "$SENTIMENT_ENCODER"
 ```
 
 Официальные пороги F13 и F14 остаются непроверенными. Каталог и правило агрегации зафиксированы в [инструкции Ц3](../../../src/individual/MLCode/review_annotation/ANNOTATION.md). Для сквозного прогона нужны согласованный доступ к приёмочным текстам, двойная разметка и согласованный эталон.
@@ -92,8 +92,8 @@ OMP_NUM_THREADS=2 python -m review_annotation.development /home/dardepml/Downloa
 ```bash
 python -m unittest review_annotation.test_candidate review_annotation.test_acceptance -v
 OMP_NUM_THREADS=2 python -m review_annotation.compare_candidate \
-  /home/dardepml/Downloads/all_reviews.csv --encoder /path/to/checkpoint
-python -m review_annotation --encoder /path/to/checkpoint --candidate < review.json
+  "$SOURCE" --encoder "$SENTIMENT_ENCODER"
+python -m review_annotation --encoder "$SENTIMENT_ENCODER" --candidate < review.json
 ```
 
 Команда сравнения возвращает числа ошибок, координаты изменившихся фрагментов и фрагменты-причины перевода положительных пар в отрицательные. Исходные отзывы в отчёт не выводятся.
@@ -160,12 +160,12 @@ F13 — доля совпавших тональностей среди общи
 
 ```bash
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
-python -m review_annotation.topic_sentiment_eval /home/dardepml/Downloads/all_reviews.csv \
-  --rubert /tmp/isfeed-rubert --topics /tmp/isfeed-USER2-base \
-  --nli /tmp/isfeed-mdeberta --output /tmp/cx3-sentiment-comparison.json
+python -m review_annotation.topic_sentiment_eval "$SOURCE" \
+  --rubert "$SENTIMENT_ENCODER" --topics "$TOPIC_ENCODER" \
+  --nli "$NLI_ENCODER" --output "$WORK/cx3-sentiment-comparison.json"
 python -m review_annotation.topic_sentiment_apply /path/to/packet.json \
   --config review_annotation/topic_sentiment_config.json \
-  --rubert /tmp/isfeed-rubert --output /path/to/sentiment-a.json
+  --rubert "$SENTIMENT_ENCODER" --output /path/to/sentiment-a.json
 ```
 
 В пакете для применения `review_texts` — словарь `review_id -> исходный text`, `fragments` — список записей с `review_id`, `fragment_id`, `start`, `end`, `topic_id` после фиксированного назначения v3. Команда проверяет хеши, сохраняет границы и возвращает тональности, координаты использованных свидетельств и пары. `complaint_id` присваивается после тональности, поэтому унаследованные ID жалоб в выход не переносятся. Пути к локальным весам можно заменить, сохранив хеши из конфигурации.
@@ -203,11 +203,11 @@ F13 считает точность тональности среди 276 сов
 Из `src/individual/MLCode`, с локальным окружением и локальными весами. Для интеграционного эксперимента выбран один режим, только сохранённое свидетельство. На открытом наборе он вернул те же семь жалоб и дал меньше лишних негативных срабатываний. F14 остаётся ниже 0,85.
 
 ```bash
-PY=/tmp/isfeed-open-audit-env/bin/python
+PY="$ML_PYTHON"
 "$PY" -m review_annotation.direct_context_sentiment \
-  --encoder /tmp/isfeed-rubert --output /tmp/direct-context-comparison.json
+  --encoder "$SENTIMENT_ENCODER" --output "$WORK/direct-context-comparison.json"
 "$PY" -m review_annotation.direct_context_sentiment \
-  --encoder /tmp/isfeed-rubert --evidence-only \
+  --encoder "$SENTIMENT_ENCODER" --evidence-only \
   --worksheet /path/to/worksheet.jsonl \
   --prediction-input /path/to/direct-full.jsonl --output /path/to/rescored.jsonl
 ```
