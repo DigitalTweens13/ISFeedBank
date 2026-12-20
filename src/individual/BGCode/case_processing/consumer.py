@@ -74,5 +74,5 @@ class CaseEventConsumer:
             if isinstance(message, (bytes, str)):
                 return CasesEventV1.model_validate_json(message)
             return CasesEventV1.model_validate(dict(message))
-        except (ValidationError, json.JSONDecodeError) as exc:
-            raise InvalidEventError(str(exc)) from exc
+        except (ValidationError, json.JSONDecodeError):
+            raise InvalidEventError("Invalid cases.events event") from None

@@ -48,6 +48,7 @@ class Session:
 
 
 class PostgresStore(Store):
+    temporary_errors = (psycopg.OperationalError, psycopg.InterfaceError, ConnectionError, TimeoutError)
     assignment_errors = (psycopg.IntegrityError, psycopg.DataError, Conflict)
 
     def __init__(self, dsn, redis_url=None):

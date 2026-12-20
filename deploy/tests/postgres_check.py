@@ -11,6 +11,7 @@ from da_storage import DashboardCache
 from review_api.bg_adapter import handle_registered, recover_assignments
 from review_api.postgres import PostgresStore
 from tests.test_api import complete, session_headers
+from tests.test_batch_intake import check_batch
 
 
 def run():
@@ -80,7 +81,8 @@ def run():
     assert restarted.get_case(manual_id).status == 'escalated'
     assert restarted.get_case(event['case_id']).status == 'escalated'
     assert restarted.get_case(key).status == 'in_progress'
-    assert len(sink.sent) == 2
+    assert len(sink.sent) == 4
+    assert all(n.recipient_id == 'head_of_direction:cards' for n in sink.sent[2:])
     # Exercise migration 004 on the actual PostgreSQL adapter, including
     # retry backoff, ON CONFLICT, restart and cleanup after a data repair.
     with TestClient(panel(restarted)) as c:
@@ -109,9 +111,10 @@ def run():
     assert recover_assignments(repaired, sink, clock=start + timedelta(seconds=59)) == 0
     assert recover_assignments(repaired, sink, clock=start + timedelta(seconds=60)) == 1
     assert repaired.get_case(cid).owner_id == original_case.target_owner_id
-    assert len(sink.sent) == 3
+    assert len(sink.sent) == 5
     with repaired.transaction() as db:
         assert not db.execute("SELECT 1 FROM assignment_failure WHERE case_id=?", (cid,)).fetchone()
+    check_batch(repaired, lambda: PostgresStore(url, redis))
     from app.serve import prepare_dataset
     try:
         prepare_dataset(restarted, 'example', True)

@@ -71,8 +71,8 @@ def start():
             while not stop.wait(1):
                 try:
                     monitor(store, RecordingNotifyPort())
-                except Exception:
-                    logging.exception("Ошибка проверки срока реакции")
+                except Exception as exc:
+                    logging.error("Ошибка проверки срока реакции (%s)", type(exc).__name__)
                 if worker.poll() is not None or not loop.is_alive() or children[0].poll() is not None:
                     logging.error('Фоновый процесс остановлен. Проверьте .run/*.log')
                     server.should_exit = True

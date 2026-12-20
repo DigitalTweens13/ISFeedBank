@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from . import routing
+from .batch_progress import refresh_review
 from .privacy import mask_contacts
 from .contracts import RouteEdit, CaseDetail, CaseSummary, RoutingDecision, UnroutedNegative
 
@@ -37,12 +38,24 @@ def _sqlite_utc(value):
 
 class Store:
     assignment_errors = (sqlite3.IntegrityError, Conflict)
+    temporary_errors = (sqlite3.OperationalError, ConnectionError, TimeoutError)
 
     def __init__(self, path: str | Path):
         self.path = path
         with closing(self.connect()) as db:
             db.executescript("""
                 BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS case_event_failure (
+                    fingerprint text PRIMARY KEY,
+                    case_id text,
+                    queue_name text NOT NULL,
+                    reason text NOT NULL,
+                    attempts integer NOT NULL CHECK (attempts > 0),
+                    failed_at text NOT NULL,
+                    retry_at text,
+                    result text NOT NULL CHECK (result IN ('waiting','quarantine','resolved'))
+                );
+                CREATE INDEX IF NOT EXISTS case_event_retry ON case_event_failure(retry_at) WHERE retry_at IS NOT NULL;
                 CREATE TABLE IF NOT EXISTS reviews (
                     review_id TEXT PRIMARY KEY,
                     published_date TEXT NOT NULL,
@@ -51,6 +64,19 @@ class Store:
                     error TEXT,
                     annotated INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS review_batch (
+                    batch_id TEXT PRIMARY KEY, received_at TEXT NOT NULL,
+                    state TEXT NOT NULL CHECK(state IN ('received','queued','labeling','done','failed')),
+                    accepted_count INTEGER NOT NULL, rejected_count INTEGER NOT NULL,
+                    progress INTEGER NOT NULL CHECK(progress BETWEEN 0 AND 100), markup_queued INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS review_batch_item (
+                    batch_id TEXT NOT NULL REFERENCES review_batch(batch_id),
+                    position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 1000),
+                    review_id TEXT NOT NULL REFERENCES reviews(review_id),
+                    PRIMARY KEY(batch_id, position), UNIQUE(batch_id, review_id)
+                );
+                CREATE INDEX IF NOT EXISTS panel_batch_by_review ON review_batch_item(review_id);
                 CREATE TABLE IF NOT EXISTS labeling_outbox (review_id TEXT PRIMARY KEY REFERENCES reviews(review_id), payload TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS case_outbox (
                     case_id TEXT PRIMARY KEY,
@@ -298,6 +324,7 @@ class Store:
                 raise Conflict("fragment_id belongs to another review") from exc
             db.execute("UPDATE reviews SET annotated = 1, status = 'awaiting_topics' WHERE review_id = ?",
                        (job_id,))
+            refresh_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     def get_assignments(self, job_id):
@@ -337,6 +364,7 @@ class Store:
             routing.register(db, job_id)
             db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
             self.stage_case_events(db, job_id)
+            refresh_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     @staticmethod
@@ -375,6 +403,7 @@ class Store:
             if row["status"] not in ("queued", "awaiting_topics"):
                 raise Conflict("Job has already finished")
             db.execute("UPDATE reviews SET status = 'failed', error = ? WHERE review_id = ?", (error, job_id))
+            refresh_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     def analytics(self, start: date, end: date, topic_id: str | None) -> Analytics:
@@ -515,7 +544,7 @@ class Store:
             # PostgreSQL compares timestamptz directly. SQLite stores ISO strings.
             now = now.astimezone(timezone.utc)
             return db.execute(f"""
-                SELECT c.* FROM feedback_case c
+                SELECT c.*,COALESCE(f.attempts,0) AS previous_attempts FROM feedback_case c
                 LEFT JOIN case_outbox o ON o.case_id=c.case_id
                 LEFT JOIN assignment_failure f ON f.case_id=c.case_id
                 WHERE c.status='new' AND c.owner_id IS NULL AND c.due_at IS NULL
@@ -545,7 +574,7 @@ class Store:
             """, (case_id, attempts, reason, now.isoformat(), retry and retry.isoformat()))
             return attempts
 
-    def assign_case(self, case_id, owner_id, due_at):
+    def assign_case(self, case_id, owner_id, due_at, *, retry_clock=None):
         with self.transaction(write=True) as db:
             row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
             if not row:
@@ -554,6 +583,12 @@ class Store:
                     or row["first_reaction_at"] or row["closed_at"] or row["escalated_at"]):
                 return False
             if db.execute("SELECT 1 FROM case_outbox WHERE case_id=? AND suppressed=1", (case_id,)).fetchone():
+                return False
+            # All AMQP deliveries defer to the scheduled retry once a failure
+            # is durable. Recheck under the same lock as the history write.
+            failure = db.execute("SELECT retry_at FROM assignment_failure WHERE case_id=?", (case_id,)).fetchone()
+            if failure and (retry_clock is None or not failure["retry_at"]
+                            or datetime.fromisoformat(failure["retry_at"]) > retry_clock):
                 return False
             if not db.execute("SELECT 1 FROM product_owner WHERE owner_id=?", (row["target_owner_id"],)).fetchone():
                 raise InvalidAssignment("Missing registered owner")

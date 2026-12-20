@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -267,14 +268,24 @@ def encode(message: Message, priority: int) -> tuple[bytes, dict[str, Any]]:
     return body, properties
 
 
+def _json_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON member")
+    return result
+
+
+def _invalid_constant(_):
+    raise ValueError("Invalid JSON number")
+
+
 def decode(body: bytes, properties: Any, *, routing_key: str, exchange: str) -> Message:
-    """Тело и свойства AMQP → ``Message``. Невалидный JSON не теряется:
-    он попадает в поле ``_raw``."""
+    """Preserve the delivery tag for malformed input without propagating raw text."""
     try:
-        parsed = json.loads(body.decode("utf-8")) if body else {}
+        parsed = json.loads(body.decode("utf-8"), object_pairs_hook=_json_object, parse_constant=_invalid_constant)
         payload = parsed if isinstance(parsed, dict) else {"_value": parsed}
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        payload = {"_raw": body.decode("utf-8", errors="replace")}
+    except (ValueError, RecursionError):
+        payload = {"_invalid_json": sha256(body).hexdigest()}
     headers = dict(getattr(properties, "headers", None) or {})
     attempts = headers.pop(ATTEMPTS_HEADER, 0)
     publisher = headers.pop(PUBLISHER_HEADER, "") or getattr(properties, "app_id", "") or ""
@@ -283,7 +294,10 @@ def decode(body: bytes, properties: Any, *, routing_key: str, exchange: str) -> 
     if getattr(properties, "message_id", None):
         kwargs["message_id"] = properties.message_id
     if ts:
-        kwargs["timestamp"] = datetime.fromtimestamp(ts, tz=timezone.utc)
+        try:
+            kwargs["timestamp"] = datetime.fromtimestamp(ts, tz=timezone.utc)
+        except (OverflowError, OSError, TypeError, ValueError):
+            pass  # An optional AMQP timestamp must not poison the queue.
     return Message(
         body=payload,
         routing_key=routing_key,

@@ -94,7 +94,8 @@ class AssignmentRecovery(unittest.TestCase):
         after = self.store.get_case(cid)
         self.assertEqual((after.status, after.version, after.owner_id, after.due_at),
                          ("escalated", 3, before.target_owner_id, due))
-        self.assertEqual((len(after.history), len(self.sink.sent)), (3, 1))
+        self.assertEqual((len(after.history), len(self.sink.sent)), (3, 2))
+        self.assertEqual(self.sink.sent[-1].recipient_id, "head_of_direction:cards")
 
     def test_racing_event_and_sweep(self):
         e = self.event()
@@ -150,7 +151,7 @@ class AssignmentRecovery(unittest.TestCase):
             db.execute("DROP TRIGGER broken")
         self.assertEqual(recover_assignments(Store(self.store.path), self.sink, clock=self.later), 1)
 
-    def test_dq_retry_budget_and_recovery_after_dead_letter(self):
+    def test_dq_durable_retry_budget_and_recovery_without_republication(self):
         e = self.event()
         broker = configure_project_contracts(build_feedback_broker())
         self.addCleanup(broker.shutdown)
@@ -161,11 +162,13 @@ class AssignmentRecovery(unittest.TestCase):
         validation = SchemaValidation("cases.events")
         with patch.dict("os.environ", ASSIGNMENT_MAX_ATTEMPTS="2"), patch.object(
                 self.store, "assign_case", side_effect=sqlite3.OperationalError("temporary outage")):
-            for _ in range(2):
-                with self.assertRaises(sqlite3.OperationalError):
-                    consume_one(channel, validation, self.store, self.sink)
+            consume_one(channel, validation, self.store, self.sink)
+            with self.store.transaction() as db:
+                row = db.execute("SELECT attempts,reason,retry_at FROM assignment_failure").fetchone()
+            self.assertEqual(tuple(row)[:2], (1, "temporary"))
+            self.assertIsNotNone(row["retry_at"])
         self.assertIsNone(channel.basic_get("cases.events"))
-        self.assertEqual(broker.cases_queue.stats().dead_lettered, 1)
+        self.assertEqual(broker.cases_queue.stats().dead_lettered, 0)
         self.assertEqual(self.store.get_case(e["case_id"]).version, 1)
         self.assertEqual(recover_assignments(self.store, self.sink, clock=self.later), 1)
         self.assertEqual(len(self.sink.sent), 1)
@@ -265,8 +268,9 @@ class AssignmentRecovery(unittest.TestCase):
         e = self.event()
         sink = Mock()
         sink.send.side_effect = ConnectionError("notification service unavailable")
-        with self.assertRaises(ConnectionError):
+        with self.assertLogs(level='ERROR') as logs:
             handle_registered(self.store, e, sink)
+        self.assertIn('result=failed', str(logs.output))
         self.assertIsNone(handle_registered(self.store, e, sink))
         sink.send.assert_called_once()
         self.assertEqual(self.store.get_case(e["case_id"]).version, 2)

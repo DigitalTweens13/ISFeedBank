@@ -5,7 +5,7 @@
     python rabbit_cli.py publish                опубликовать sample_reviews.csv от имени Backend API
     python rabbit_cli.py publish мои.csv        свой CSV (review_id;text;rating;channel)
     python rabbit_cli.py publish --fifo         без приоритета негатива
-    python rabbit_cli.py dlq                    показать сообщения в dead letter очередях
+    python rabbit_cli.py dlq                    показать до 25 отпечатков из каждой dead letter очереди
     python rabbit_cli.py reset                  удалить очереди и обмены (с сообщениями!)
 
 Адрес и пароль: переменные RABBITMQ_HOST, RABBITMQ_USER, RABBITMQ_PASSWORD
@@ -15,11 +15,13 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
+import json
 import logging
 import sys
 from pathlib import Path
 
-from message_broker.connection_handler import PermitAllPolicy
+from message_broker.connection_handler import Permissions, PermissionTablePolicy
 from message_broker.core import BrokerError
 from message_broker.rabbitmq import build_rabbit_broker
 from message_broker.rabbitmq.assembly import API_BACKEND
@@ -66,15 +68,19 @@ def main() -> None:
             print("Удалено. Объявить заново: python rabbit_cli.py setup")
 
         elif args.command == "dlq":
-            broker.connection_handler.set_access_policy(PermitAllPolicy())
+            broker.connection_handler.set_access_policy(PermissionTablePolicy({
+                "admin": Permissions.of(consume=[broker.labeling_queue.dead_letter_queue,
+                                                   broker.cases_queue.dead_letter_queue])
+            }))
             conn = broker.connect("admin")
             ch = conn.channel()
             for queue in (broker.labeling_queue, broker.cases_queue):
                 print(f"{queue.dead_letter_queue}:")
                 count = 0
-                while (d := ch.basic_get(queue.dead_letter_queue)) is not None:  # без ack
+                while count < 25 and (d := ch.basic_get(queue.dead_letter_queue)) is not None:  # без ack
                     count += 1
-                    print(f"  {d.body}")
+                    digest = sha256(json.dumps(d.body, sort_keys=True, separators=(",", ":")).encode())
+                    print(f"  fingerprint={digest.hexdigest()}")
                 if not count:
                     print("  (пусто)")
             conn.close()  # ничего не подтверждено — сервер вернёт всё на место

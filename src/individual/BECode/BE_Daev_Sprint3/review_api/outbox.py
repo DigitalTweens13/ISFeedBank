@@ -24,26 +24,31 @@ class LabelingInput(BaseModel):
         return self.model_dump(mode="json", exclude_none=True)
 
 def enqueue(store, item):
+    with store.transaction(write=True) as db:
+        return stage(store, db, item)
+
+
+def stage(store, db, item):
     event = item.event()
     review = Review(review_id=str(item.review_id), text=item.text, rating=item.rating, published_at=item.published_at)
-    with store.transaction(write=True) as db:
-        inserted = store.insert(db, review, source=item.source)
-        if not inserted:
-            existing = Review.model_validate_json(store.row(db, review.review_id)["payload"])
-            if existing != review:
-                from .store import Conflict
-                raise Conflict("review_id already has different data")
-        payload = json.dumps(event, ensure_ascii=False, sort_keys=True)
-        row = db.execute("SELECT payload FROM labeling_outbox WHERE review_id=?", (review.review_id,)).fetchone()
-        if row and row[0] != payload:
+    inserted = store.insert(db, review, source=item.source)
+    if not inserted:
+        existing = Review.model_validate_json(store.row(db, review.review_id)["payload"])
+        if existing != review:
             from .store import Conflict
-            raise Conflict("review_id already has different event")
-        if not row:
-            db.execute("INSERT INTO labeling_outbox(review_id,payload) VALUES (?,?)", (review.review_id,payload))
-            if not inserted:
-                # This review may have completed through REST before AMQP was requested.
-                store.stage_case_events(db, review.review_id)
-        return store.job(store.row(db, review.review_id))
+            raise Conflict("review_id already has different data")
+    payload = json.dumps(event, ensure_ascii=False, sort_keys=True)
+    row = db.execute("SELECT payload FROM labeling_outbox WHERE review_id=?", (review.review_id,)).fetchone()
+    # A review shared by uploads keeps its original task and batch reference.
+    if row and (json.loads(row[0]) | {"batch_id": None}) != (event | {"batch_id": None}):
+        from .store import Conflict
+        raise Conflict("review_id already has different event")
+    if not row:
+        db.execute("INSERT INTO labeling_outbox(review_id,payload) VALUES (?,?)", (review.review_id,payload))
+        if not inserted:
+            # This review may have completed through REST before AMQP was requested.
+            store.stage_case_events(db, review.review_id)
+    return store.job(store.row(db, review.review_id))
 
 def dispatch(store, publish, limit=100):
     # One dispatcher only. Crash after publish before marking sent can duplicate delivery.

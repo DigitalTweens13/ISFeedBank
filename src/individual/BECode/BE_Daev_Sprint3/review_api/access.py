@@ -10,9 +10,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict
 
 from .contracts import Direction
+from .responses import errors
 
 router = APIRouter(prefix="/api/v1/demo", tags=["Local demo"])
-bearer = HTTPBearer(auto_error=False)
+bearer = HTTPBearer(auto_error=False, bearerFormat="JWT", description="Локальный JWT демосессии")
 AUDIENCE = "isfeedbank-api"
 ISSUER = "isfeedbank-local"
 LIFETIME = 3600
@@ -31,8 +32,8 @@ class Profile(BaseModel):
 
 class Grant(BaseModel):
     access_token: str
-    token_type: Literal["Bearer"] = "Bearer"
-    owner: str | None = None
+    token_type: Literal["Bearer"]
+    owner: str | None
 
 
 def unauthorized():
@@ -53,7 +54,7 @@ class Sessions:
         with self.lock:
             self.active = {k: v for k, v in self.active.items() if v > now}
             self.active[sid] = claims["exp"]
-        return Grant(access_token=jwt.encode(claims, self.key, algorithm="HS256"), owner=profile.owner)
+        return Grant(token_type="Bearer", access_token=jwt.encode(claims, self.key, algorithm="HS256"), owner=profile.owner)
 
     def read(self, token: str, *, revoke=False) -> Profile:
         try:
@@ -82,7 +83,10 @@ def current_user(request: Request, credentials: Credentials) -> Profile:
 Actor = Annotated[Profile, Depends(current_user)]
 
 
-@router.post("/session")
+@router.post("/session", responses={
+    **errors(403, 422),
+    200: {"headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}},
+})
 def start(profile: Profile, request: Request, response: Response) -> Grant:
     scoped = profile.role in ("head_of_direction", "product_owner")
     if scoped != bool(profile.direction) or (profile.owner is not None and profile.role != "product_owner"):
@@ -103,7 +107,7 @@ def start(profile: Profile, request: Request, response: Response) -> Grant:
     return request.app.state.sessions.issue(profile)
 
 
-@router.delete("/session", status_code=204)
+@router.delete("/session", status_code=204, responses=errors(401))
 def end(request: Request, credentials: Credentials):
     if not credentials:
         raise unauthorized()

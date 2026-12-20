@@ -1,9 +1,11 @@
 """Mount the built analyst panel on an isolated local instance of BE_Daev_Sprint3."""
 from app.assets import WEB_DIST
+from app.batches import router as batch_router
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import BaseModel
-from review_api.contracts import CaseDetail, Direction, Status, TopicPair
+from pydantic import BaseModel, Field
+from review_api.contracts import CaseDetail, CaseId, CaseStatus, Direction, Status, TopicPair
+from review_api.responses import errors
 from app.workflow import change_status, Change
 import json
 from fastapi.staticfiles import StaticFiles
@@ -14,14 +16,14 @@ from review_api.privacy import mask_contacts
 class Decision(BaseModel):
     topic_id: str
     reason: str
-    case_id: str | None
-    status: str | None
+    case_id: CaseId | None
+    status: CaseStatus | None
     direction: Direction | None
 
 
 class PanelReview(BaseModel):
     id: str
-    date: str
+    date: str = Field(json_schema_extra={"format": "date"})
     text: str
     source: str | None
     rating: float | None
@@ -32,20 +34,22 @@ class PanelReview(BaseModel):
 
 def panel(store):
     app = create_app(store)
+    app.include_router(batch_router)
     root = WEB_DIST
 
     @app.get('/',include_in_schema=False)
     def home():
         return RedirectResponse('/panel/')
 
-    @app.patch('/api/v1/cases/{case_id}/status')
+    @app.patch('/api/v1/cases/{case_id}/status', operation_id='patchCaseStatus',
+               responses=errors(401, 403, 404, 409, 422))
     def transition(case_id: str, cmd: Change, actor: Actor) -> CaseDetail:
         actor.require("product_owner")
         if (cmd.role, cmd.direction, cmd.owner) != (actor.role, actor.direction, actor.owner):
             raise HTTPException(403, 'Профиль обращения не совпадает с текущей сессией')
         return change_status(store,case_id,cmd)
 
-    @app.get('/api/v1/panel/snapshot')
+    @app.get('/api/v1/panel/snapshot', responses=errors(401, 403))
     def snapshot(actor: Actor) -> list[PanelReview]:
         actor.require("cx_analyst")
         if hasattr(store, 'snapshot'):

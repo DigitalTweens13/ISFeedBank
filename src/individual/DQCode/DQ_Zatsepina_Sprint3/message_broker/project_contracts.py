@@ -11,7 +11,7 @@ class SchemaValidation(ValidationStrategy):
     def validate(self, message):
         error = next(self.validator.iter_errors(dict(message.body)), None)
         if error:
-            raise MessageValidationError(error.message)
+            raise MessageValidationError(f"Schema check failed: {error.validator}")
 
 def configure_project_contracts(broker):
     for queue in (broker.labeling_queue, broker.cases_queue):

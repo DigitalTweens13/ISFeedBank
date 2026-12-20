@@ -58,8 +58,8 @@ def main():
         while not stop.is_set():
             try:
                 monitor(store, RecordingNotifyPort())
-            except Exception:
-                logging.exception('Ошибка проверки сроков')
+            except Exception as exc:
+                logging.error('Ошибка проверки сроков (%s)', type(exc).__name__)
             stop.wait(5)
     tasks = [Thread(target=pipeline,args=(store,stop),daemon=True),
              Thread(target=deadlines,daemon=True)]

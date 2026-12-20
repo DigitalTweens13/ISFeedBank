@@ -1,8 +1,9 @@
 import logging
 from threading import Event
 from case_processing.memory import RecordingNotifyPort
-from consume_cases import consume_batch
+from consume_cases import consume_batch, consume_dlq
 from review_api.outbox import dispatch
+from review_api.batch_progress import refresh_review
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
 from message_broker.rabbitmq import build_rabbit_broker
 import json
@@ -28,6 +29,7 @@ def recover_publications(store, review_id=None, *, db=None):
 
 
 def pipeline(store, stop: Event):
+    logging.basicConfig()
     validation = SchemaValidation('cases.events')
     # One startup sweep covers jobs acknowledged before recovery was introduced.
     startup = True
@@ -46,12 +48,14 @@ def pipeline(store, stop: Event):
             # Renew idle producer connections periodically.
             for _ in range(20):
                 dispatch(store, lambda body: producer.basic_publish('reviews.labeling',body))
-                consume_batch(consumer, validation, store, RecordingNotifyPort())
+                notifications = RecordingNotifyPort()
+                consume_batch(consumer, validation, store, notifications)
+                consume_dlq(consumer, validation, store, notifications)
                 drain_failures(failures,store,resumed)
                 if stop.wait(1):
                     return
-        except Exception:
-            logging.exception("Ошибка очереди, повтор через 3 с")
+        except Exception as exc:
+            logging.error("Ошибка очереди (%s), повтор через 3 с", type(exc).__name__)
             stop.wait(3)
         finally:
             broker.shutdown()
@@ -76,6 +80,7 @@ def drain_failures(channel,store,resumed=None):
                         raise ValueError('Unknown task')
                     db.execute("""UPDATE reviews SET status='failed',error='Разметка не выполнена'
                                   WHERE review_id=? AND status IN ('queued','awaiting_topics')""",(key,))
+                    refresh_review(db, key)
                     # Bound retries for permanently invalid events. The unsent event
                     # remains durable for the next startup even after a second DLQ.
                     if key not in resumed:
