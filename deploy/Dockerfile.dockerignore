@@ -75,3 +75,4 @@
 **/*.log
 **/*.bak
 **/*.zip
+docs/packages/contracts/pydantic/_*_tmp.py

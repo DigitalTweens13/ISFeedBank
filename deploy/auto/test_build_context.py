@@ -1,4 +1,5 @@
 """Fast privacy checks. Docker verification runs separately against a clean archive."""
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ WEB = "src/individual/FECode/web"
 BE = "src/individual/BECode/BE_Daev_Sprint3"
 
 PRIVATE = [
+    "docs/packages/contracts/pydantic/_events_cases_tmp.py",
     ".run/probe.txt", ".runtime/probe.txt", "deploy/.run/probe.json",
     "deploy/.runtime/probe.json", "deploy/.env.local", "archive.jsonl.gz",
     ".env", ".env.test", "team.env", "data.db", "data.db-wal", "data.sqlite-journal",
@@ -42,11 +44,37 @@ class ArtifactRules(unittest.TestCase):
         )
         self.assertCountEqual(result.stdout.splitlines(), PRIVATE)
 
+    def test_classic_builder_has_same_restrictions_as_buildkit(self):
+        self.assertEqual((ROOT / ".dockerignore").read_text(),
+                         (ROOT / "deploy/Dockerfile.dockerignore").read_text())
+
     def test_no_blanket_ml_copy(self):
         dockerfile = (ROOT / "deploy/Dockerfile").read_text()
         self.assertNotRegex(dockerfile, rf"(?im)^COPY\s+{ML}/?\s")
         ignore = (ROOT / "deploy/Dockerfile.dockerignore").read_text().splitlines()
         self.assertNotIn(f"!{ML}/**", ignore)
+
+    def test_detect_marker_inside_layer_file_across_chunks(self):
+        def archive(entries):
+            result = BytesIO()
+            with tarfile.open(fileobj=result, mode="w") as tar:
+                for name, payload in entries.items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(payload)
+                    tar.addfile(info, BytesIO(payload))
+            return result.getvalue()
+
+        marker = "PRIVATE_synthetic"
+        data = b"x" * (1024 * 1024 - 3) + marker.encode() + b"suffix"
+        with tempfile.TemporaryDirectory() as work:
+            saved = Path(work) / "images.tar"
+            saved.write_bytes(archive({
+                "manifest.json": b'[{"Layers":["layer.tar"]}]',
+                "layer.tar": archive({"app/bundle": data}),
+            }))
+            self.check_layers(saved, "unrelated")
+            with self.assertRaisesRegex(AssertionError, "app/bundle"):
+                self.check_layers(saved, marker)
 
     @unittest.skipUnless(os.environ.get("VERIFY_DOCKER_IMAGES") == "1", "requires Docker Compose and BuildKit")
     def test_build_images(self):
@@ -54,7 +82,7 @@ class ArtifactRules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work) / "source"
             archive = Path(work) / "source.tar"
-            subprocess.run(["git", "archive", "-o", archive, "HEAD", "deploy",
+            subprocess.run(["git", "archive", "-o", archive, "HEAD", ".dockerignore", "deploy",
                             "docs/packages", "src/individual"], cwd=ROOT, check=True)
             with tarfile.open(archive) as source:
                 source.extractall(root, filter="data")
@@ -76,7 +104,8 @@ class ArtifactRules(unittest.TestCase):
             dockerfile.write_bytes(original)
             for path in context.rglob("*"):
                 if path.is_file():
-                    self.assertNotEqual(path.read_bytes(), marker.encode(), path)
+                    with path.open("rb") as stream:
+                        self.assert_clean(stream, marker.encode(), path)
             self.assertTrue((context / ML / "review_topics/catalog_v1.json").is_file())
             self.assertFalse((context / ML / "verification").exists())
 
@@ -95,6 +124,15 @@ class ArtifactRules(unittest.TestCase):
                 # A partially failed build may have produced only one image.
                 subprocess.run(["docker", "image", "rm", "--no-prune", api, worker], check=False)
 
+    def assert_clean(self, stream, marker, name):
+        # A build can concatenate a private file into a much larger bundle.
+        tail = b""
+        while chunk := stream.read(1024 * 1024):
+            block = tail + chunk
+            if marker in block:
+                self.fail(f"Private marker found in {name}")
+            tail = block[-(len(marker) - 1):]
+
     def check_layers(self, saved, marker):
         with tarfile.open(saved) as images:
             manifest = json.load(images.extractfile("manifest.json"))
@@ -103,8 +141,9 @@ class ArtifactRules(unittest.TestCase):
             for name in layers:
                 with tarfile.open(fileobj=images.extractfile(name), mode="r|*") as layer:
                     for member in layer:
-                        if member.isfile() and member.size == len(marker):
-                            self.assertNotEqual(layer.extractfile(member).read(), marker.encode(), member.name)
+                        if member.isfile() and member.size >= len(marker):
+                            with layer.extractfile(member) as stream:
+                                self.assert_clean(stream, marker.encode(), member.name)
 
 
 API_CHECK = """
@@ -116,6 +155,8 @@ assert Path('review_api/migrations/004_assignment_recovery.sql').is_file()
 with TestClient(panel(Store('/tmp/check.sqlite'))) as client:
     client.get('/panel/').raise_for_status()
     client.get('/panel/mobile/').raise_for_status()
+    for path in ('/panel/app.js', '/panel/mobile/app.js'):
+        assert client.get(path).raise_for_status().content
     assert client.get('/api/v1/cases').status_code == 401
 """
 
