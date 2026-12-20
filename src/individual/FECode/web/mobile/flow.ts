@@ -43,9 +43,9 @@ export const nextStates: Record<State, State[]> = {
 export type EventRecord = {
   at: string
   to_status: State
-  from_status?: State
+  from_status?: State | null
   author_id: string
-  reason?: string
+  reason?: string | null
 }
 export type Ticket = {
   case_id: string

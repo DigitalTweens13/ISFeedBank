@@ -3,8 +3,9 @@ from app.assets import WEB_DIST
 from app.batches import router as batches
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
-from pydantic import BaseModel
-from review_api.contracts import CaseDetail, Direction, Status, TopicPair
+from pydantic import BaseModel, Field
+from review_api.contracts import CaseDetail, CaseId, CaseStatus, Direction, Status, TopicPair
+from review_api.responses import document_batch_errors, errors
 from app.workflow import change_status, Change
 import json
 from fastapi.staticfiles import StaticFiles
@@ -12,17 +13,20 @@ from review_api.app import create_app
 from review_api.access import Actor
 from review_api.privacy import mask_contacts
 
+document_batch_errors(batches)
+
+
 class Decision(BaseModel):
     topic_id: str
     reason: str
-    case_id: str | None
-    status: str | None
+    case_id: CaseId | None
+    status: CaseStatus | None
     direction: Direction | None
 
 
 class PanelReview(BaseModel):
     id: str
-    date: str
+    date: str = Field(json_schema_extra={"format": "date"})
     text: str
     source: str | None
     rating: float | None
@@ -46,14 +50,15 @@ def panel(store):
     def home():
         return RedirectResponse('/panel/')
 
-    @app.patch('/api/v1/cases/{case_id}/status')
+    @app.patch('/api/v1/cases/{case_id}/status', operation_id='patchCaseStatus',
+               responses=errors(401, 403, 404, 409, 422))
     def transition(case_id: str, cmd: Change, actor: Actor) -> CaseDetail:
         actor.require("product_owner")
         if (cmd.role, cmd.direction, cmd.owner) != (actor.role, actor.direction, actor.owner):
             raise HTTPException(403, 'Профиль обращения не совпадает с текущей сессией')
         return change_status(store,case_id,cmd)
 
-    @app.get('/api/v1/panel/snapshot')
+    @app.get('/api/v1/panel/snapshot', responses=errors(401, 403))
     def snapshot(actor: Actor) -> list[PanelReview]:
         actor.require("cx_analyst")
         if hasattr(store, 'snapshot'):

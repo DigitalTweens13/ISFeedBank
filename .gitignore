@@ -5,7 +5,8 @@ node_modules/
 dist/
 
 # Переменные окружения
-.env
+.env*
+!.env.example
 *.env
 
 # macOS
@@ -25,3 +26,40 @@ docs/packages/contracts/pydantic/_*_tmp.py
 # Локальные окружения
 .venv/
 venv/
+
+# Локальные стенды, секреты и служебные копии
+.run/
+.runtime/
+local_runs/
+private/
+.cache/
+.pytest_cache/
+*.log
+*.bak
+*.backup
+*.dump
+*.sqlite*
+*.db
+*.db-*
+*.jsonl.gz
+
+# Веса моделей и результаты локальной разметки
+*.safetensors
+pytorch_model*.bin
+*.pt
+*.pth
+*.ckpt
+hf_cache/
+.huggingface/
+models--*/
+closed-annotation-handoff/
+ANNOTATOR_*.zip
+annotator_*.jsonl
+gold.jsonl
+worksheet.jsonl
+/src/individual/MLCode/**/*.jsonl
+/src/individual/MLCode/**/*.zip
+/src/individual/MLCode/**/*.tar
+/src/individual/MLCode/**/*.tar.*
+/src/individual/MLCode/**/*.tgz
+/src/individual/MLCode/**/*.parquet

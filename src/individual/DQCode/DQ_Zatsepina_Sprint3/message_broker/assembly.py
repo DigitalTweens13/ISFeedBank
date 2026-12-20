@@ -40,7 +40,7 @@ FEEDBACK_PERMISSIONS: Mapping[str, Permissions] = {
     # связи 5 и 7
     LABELING_WORKER: Permissions.of(publish=[CASES_QUEUE], consume=[LABELING_QUEUE]),
     # связи 2 и 10
-    BACKGROUND_WORKER: Permissions.of(publish=[LABELING_QUEUE], consume=[CASES_QUEUE]),
+    BACKGROUND_WORKER: Permissions.of(publish=[LABELING_QUEUE], consume=[CASES_QUEUE, CASES_QUEUE + ".dlq"]),
 }
 
 

@@ -48,6 +48,9 @@ class Session:
 
 
 class PostgresStore(Store):
+    temporary_errors = (psycopg.OperationalError, psycopg.InterfaceError, ConnectionError, TimeoutError)
+    assignment_errors = (psycopg.IntegrityError, psycopg.DataError, Conflict)
+
     def __init__(self, dsn, redis_url=None):
         self.database = Database(dsn)
         self.cache = DashboardCache(redis_url) if redis_url else None

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 (async () => {
   await verify();
   const b = await chromium.launch({
-    executablePath:
+    executablePath: process.env.CHROME_BIN ||
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   try {

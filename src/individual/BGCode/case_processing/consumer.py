@@ -57,6 +57,10 @@ class CaseEventConsumer:
             severity=event.severity,
             direction=event.direction,
         )
+        return self.assign_registered(case)
+
+    def assign_registered(self, case: CaseInfo) -> ProcessingResult | None:
+        """Общий путь назначения для события и сверки зарегистрированных обращений."""
         sla = self._sla.calculate(case)
         owner_id = self._owners.choose(self._repository.owner_candidates(case.direction))
         if not self._repository.assign(str(case.case_id), owner_id, sla.due_at):
@@ -70,5 +74,5 @@ class CaseEventConsumer:
             if isinstance(message, (bytes, str)):
                 return CasesEventV1.model_validate_json(message)
             return CasesEventV1.model_validate(dict(message))
-        except (ValidationError, json.JSONDecodeError) as exc:
-            raise InvalidEventError(str(exc)) from exc
+        except (ValidationError, json.JSONDecodeError):
+            raise InvalidEventError("Invalid cases.events event") from None

@@ -27,6 +27,15 @@ class Message:
     delivery_count: int = 0
 
     @property
+    def log_id(self) -> str:
+        """Only project UUIDs may be written to logs. AMQP properties are untrusted."""
+        try:
+            identifier = uuid.UUID(self.message_id)
+        except (ValueError, AttributeError, TypeError):
+            return "-"
+        return self.message_id if self.message_id in (str(identifier), identifier.hex) else "-"
+
+    @property
     def redelivered(self) -> bool:
         """Сообщение уже выдавалось потребителю и было возвращено в очередь."""
         return self.delivery_count > 0

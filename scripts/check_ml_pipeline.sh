@@ -27,7 +27,7 @@ run_tests() {
 run_tests "$be" tests/test_api.py tests/test_dq_integration.py
 run_tests "$dq" tests
 run_tests "$bg" tests
-run_tests "$ml" tests review_annotation verification/test_metrics.py verification/worker_checks.py
+run_tests "$ml" tests review_annotation verification/test_metrics.py verification/worker_checks.py verification/test_case_access.py
 
 export RABBITMQ_USER=feedback RABBITMQ_PASSWORD=feedback
 container="$(docker run --rm -d -p 127.0.0.1::5672 \

@@ -15,13 +15,15 @@ import uvicorn
 
 from app.site import panel
 from app.pipeline import pipeline
-from app.workflow import escalate
+from app.workflow import monitor
+from case_processing.memory import RecordingNotifyPort
 from review_api.store import default_store
 
 logging.getLogger("pika").setLevel(logging.WARNING)
 
 
 def start():
+    logging.basicConfig()
     lock=Path('.run/instance.lock').open('a')
     try:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -69,9 +71,9 @@ def start():
             loop.start()
             while not stop.wait(1):
                 try:
-                    escalate(store)
-                except Exception:
-                    logging.exception("Ошибка проверки срока реакции")
+                    monitor(store, RecordingNotifyPort())
+                except Exception as exc:
+                    logging.error("Ошибка проверки срока реакции (%s)", type(exc).__name__)
                 if worker.poll() is not None or not loop.is_alive() or children[0].poll() is not None:
                     logging.error('Фоновый процесс остановлен. Проверьте .run/*.log')
                     server.should_exit = True

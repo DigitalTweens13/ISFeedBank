@@ -48,6 +48,10 @@ services:
     environment:
       <<: *broker
       ISFEED_STORAGE: postgres
+      # Optional dedicated read-only account, provisioned in this vhost by the operator.
+      RABBITMQ_USER_BACKGROUND_WORKER: ${RABBITMQ_USER_BACKGROUND_WORKER:-}
+      RABBITMQ_PASSWORD_BACKGROUND_WORKER: ${RABBITMQ_PASSWORD_BACKGROUND_WORKER:-}
+      ASSIGNMENT_MAX_ATTEMPTS: ${ASSIGNMENT_MAX_ATTEMPTS:-3}
       DATABASE_URL: postgresql://panel@db:5432/feedback
       # The login role and the API view schema share a name. Start migrations in public.
       PGOPTIONS: "-c search_path=public"

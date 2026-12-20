@@ -1,20 +1,21 @@
 # Темы и жалобы банковских отзывов
 
-Для тематической приёмки используйте версионированный каталог и CLI из [передачи каталога](ACCEPTANCE.md). Сравнение на выборке разработки приведено в [отчёте о качестве](../../../../docs/ml/details/topics.md#quality-report). Команды ниже описывают экспериментальный каталог кластеров и прежний плоский контракт.
+Для тематической приёмки используйте версионированный каталог и CLI из [инструкции по проверке каталога](ACCEPTANCE.md). Сравнение на выборке разработки приведено в [отчёте о качестве](../../../../docs/ml/details/topics.md#quality-report). Команды ниже описывают экспериментальный каталог кластеров и прежний плоский контракт.
 
 Компонент обучает каталог широких тем на размеченных фрагментах. Внутри каждой темы он кластеризует отрицательные фрагменты в конкретные жалобы. Для темы и жалобы сохраняются центроид, число фрагментов и до трёх ближайших цитат из разных отзывов с `review_id` и `fragment_id`. Название для показа берётся из ближайшей цитаты.
 
 `assign` возвращает для каждого фрагмента объект с `fragment_id`, `topic_id` и `complaint_id`. Порог косинусной близости применяется отдельно на каждом уровне. Положительные и нейтральные фрагменты, а также фрагменты вне каталога тем получают `complaint_id: null`. Полный контракт с примером обоих стыков есть в [examples.json](../review_annotation/examples.json).
 
-Из каталога `src/individual/MLCode` в Linux:
+Из каталога `src/individual/MLCode` в Linux задайте `TRAIN_CSV` и `SOURCE` для обезличенных обучающего и целевого CSV. Промежуточные файлы содержат цитаты, храните их вне репозитория.
 
 ```bash
-python -m pip install -r review_topics/requirements.txt
-python -m review_topics annotate-csv /home/dardepml/Downloads/final_review_dataset_extended.csv > train-fragments.json
-python -m review_topics annotate-csv /home/dardepml/Downloads/all_reviews.csv > target-fragments.json
-python -m review_topics fit catalog.json train-fragments.json --topics 12
-python -m review_topics assign catalog.json target-fragments.json > assignments.json
-python -m review_topics discover catalog.json target-fragments.json --topics 8 --min-reviews 3
+python -m pip install -r review_annotation/requirements.txt -r review_topics/requirements.txt
+WORK="$(mktemp -d)"
+python -m review_topics annotate-csv "$TRAIN_CSV" > "$WORK/train-fragments.json"
+python -m review_topics annotate-csv "$SOURCE" > "$WORK/target-fragments.json"
+python -m review_topics fit "$WORK/catalog.json" "$WORK/train-fragments.json" --topics 12
+python -m review_topics assign "$WORK/catalog.json" "$WORK/target-fragments.json" > "$WORK/assignments.json"
+python -m review_topics discover "$WORK/catalog.json" "$WORK/target-fragments.json" --topics 8 --min-reviews 3
 ```
 
 `annotate-csv` вызывает компонент `review_annotation`. В обучающем CSV за идентификатор берётся индекс из первого столбца, в целевом — `review_id`. Параметр `--sample` отбирает воспроизводимую выборку отзывов. При указании локального чекпойнта используйте одинаковый `--encoder` для `fit`, `assign` и `discover`. По умолчанию компонент тем использует `deepvk/USER2-base`, а разметчик — `deepvk/RuModernBERT-small`.

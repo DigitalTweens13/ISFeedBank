@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 (async () => {
   await verify();
   const b = await chromium.launch({
-    executablePath:
+    executablePath: process.env.CHROME_BIN ||
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   const url = origin + "/panel/";

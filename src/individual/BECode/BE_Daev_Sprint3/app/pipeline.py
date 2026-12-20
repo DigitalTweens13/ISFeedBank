@@ -1,7 +1,7 @@
 import logging
 from threading import Event
 from case_processing.memory import RecordingNotifyPort
-from consume_cases import consume_one
+from consume_cases import consume_batch, consume_dlq
 from review_api.outbox import dispatch
 from review_api.batch_progress import update_for_review
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
@@ -29,6 +29,7 @@ def recover_publications(store, review_id=None, *, db=None):
 
 
 def pipeline(store, stop: Event):
+    logging.basicConfig()
     validation = SchemaValidation('cases.events')
     # One startup sweep covers jobs acknowledged before recovery was introduced.
     startup = True
@@ -48,14 +49,13 @@ def pipeline(store, stop: Event):
             for _ in range(20):
                 dispatch(store, lambda body: producer.basic_publish('reviews.labeling',body))
                 notifications = RecordingNotifyPort()
-                for _ in range(100):
-                    if consume_one(consumer,validation,store,notifications) is None:
-                        break
+                consume_batch(consumer, validation, store, notifications)
+                consume_dlq(consumer, validation, store, notifications)
                 drain_failures(failures,store,resumed)
                 if stop.wait(1):
                     return
-        except Exception:
-            logging.exception("Ошибка очереди, повтор через 3 с")
+        except Exception as exc:
+            logging.error("Ошибка очереди (%s), повтор через 3 с", type(exc).__name__)
             stop.wait(3)
         finally:
             broker.shutdown()

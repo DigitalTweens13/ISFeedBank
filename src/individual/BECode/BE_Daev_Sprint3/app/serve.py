@@ -12,7 +12,8 @@ from review_api.store import default_store
 from review_api.outbox import LabelingInput, enqueue
 from app.pipeline import pipeline
 from app.site import panel
-from app.workflow import escalate
+from app.workflow import monitor
+from case_processing.memory import RecordingNotifyPort
 
 
 def seed_example(store):
@@ -45,6 +46,7 @@ def prepare_dataset(store, initial, shared):
 
 
 def main():
+    logging.basicConfig()
     store = default_store()
     initial = os.environ.get('INITIAL_DATA', 'empty')
     if initial not in ('example', 'empty'):
@@ -56,9 +58,9 @@ def main():
     def deadlines():
         while not stop.is_set():
             try:
-                escalate(store)
-            except Exception:
-                logging.exception('Ошибка проверки сроков')
+                monitor(store, RecordingNotifyPort())
+            except Exception as exc:
+                logging.error('Ошибка проверки сроков (%s)', type(exc).__name__)
             stop.wait(5)
     tasks = [Thread(target=pipeline,args=(store,stop),daemon=True),
              Thread(target=deadlines,daemon=True)]

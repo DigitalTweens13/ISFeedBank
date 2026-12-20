@@ -379,7 +379,7 @@ class RabbitChannel:
             except BrokerError as exc:
                 # повтор поставить не удалось (например, очередь переполнена):
                 # не крутим сообщение по кругу, а сохраняем в dead letter
-                logger.error("Повтор %s не поставлен (%s) — в dead letter", pending.message.message_id, exc)
+                logger.error("Повтор %s не поставлен (%s) — в dead letter", pending.message.log_id, type(exc).__name__)
                 self._raw.basic_nack(delivery_tag=delivery_tag, requeue=False)
                 return
             self._raw.basic_ack(delivery_tag=delivery_tag)
@@ -471,7 +471,7 @@ class RabbitChannel:
         except BrokerError as exc:
             # не удалось подтвердить/вернуть — сообщение остаётся неподтверждённым,
             # сервер вернёт его в очередь при закрытии канала
-            logger.error("Не удалось подтвердить %s: %s", delivery.message.message_id, exc)
+            logger.error("Не удалось подтвердить %s: %s", delivery.message.log_id, type(exc).__name__)
 
     def _publish_raw(self, exchange: str, routing_key: str, payload: bytes, properties: Mapping[str, Any]) -> None:
         handler = self._connection.handler

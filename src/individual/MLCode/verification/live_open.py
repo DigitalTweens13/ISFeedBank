@@ -39,7 +39,8 @@ def submit_open(client, dispatch, directory, expected):
     return tasks
 
 
-def verify_open(get, bg, tasks, expected, store):
+def verify_open(api, bg, tasks, expected, store):
+    get = api.get
     predicted, pending, unrouted, registered = {}, {}, set(), set()
     directions, reasons = Counter(), Counter()
     fragments = links = shared = 0
@@ -86,7 +87,7 @@ def verify_open(get, bg, tasks, expected, store):
     assert len(pending) + len(unrouted) == expected["all"]["predicted_negative_pairs"]
     rows = get("analytics/unrouted-negatives?date_from=2026-12-18&date_to=2026-12-18&limit=500")
     assert {(r["review_id"], r["topic_id"]) for r in rows} == unrouted
-    cases = [c for c in get("cases?limit=500") if c["review_id"] in tasks]
+    cases = [c for c in api.cases() if c["review_id"] in tasks]
     assert {c["case_id"]: (c["review_id"], c["topic_id"], c["direction"]) for c in cases} == pending
     sink = RecordingNotifyPort()
     count = len(pending)
@@ -98,7 +99,7 @@ def verify_open(get, bg, tasks, expected, store):
         assert key == event["review_id"] and direction == event["direction"]
         assert assignment.owner_id == "demo-" + direction
         assert handle_registered(store, event, sink) is None
-    assigned = [c for c in get("cases?limit=500") if c["review_id"] in tasks]
+    assigned = [c for c in api.cases() if c["review_id"] in tasks]
     assert len(assigned) == len(sink.sent) == count
     assert all(c["owner_id"] == c["target_owner_id"] and c["due_at"] and c["version"] == 2 for c in assigned)
     report = dict(reviews=len(tasks), fragments=fragments, assignments=links, reviews_with_shared_spans=shared,

@@ -38,20 +38,21 @@
 
 В команде ниже `--context` воспроизводит версию `1bcc56d`. Историческая модель до появления контекстного анализа доступна через `--legacy`. Ключ `--compare-to` проверяет совпадение входов, версий и числа потоков, снижение общего числа ложных срабатываний и полноту строго выше 85% на каждой из трёх строк отчёта.
 
-После [настройки окружения](worker.md) из корня репозитория выполните команды ниже. Укажите пути к имеющимся открытым данным, если локальные имена каталогов отличаются. Программа принимает только открытый манифест из 120 + 30 отзывов для оценки качества. Файлы результатов создаются в новом каталоге.
+После [настройки окружения](worker.md) из корня репозитория выполните команды ниже. Задайте абсолютные пути к открытым данным. Эти файлы хранятся вне Git. Программа принимает только открытый манифест из 120 + 30 отзывов для оценки качества. Файлы результатов создаются в новом каталоге.
 
 ```bash
 export ROOT="$PWD"
-export RUN="$ROOT/src/individual/MLCode/verification/local_runs"
-OPEN_PACKET="$RUN/2026-12-02-evaluation-open"
+: "${OPEN_PACKET:?Укажите каталог открытого пакета}"
+: "${P03_PACKET:?Укажите JSONL замера на 250 отзывах}"
+: "${ISFEED_OPEN_REFERENCE:?Укажите файл gold.jsonl открытой выборки}"
 export OUT="$(mktemp -d)"
 export ML_THREADS=4 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 (
   set -e
   cd "$ROOT/src/individual/MLCode"
-  args=(--packet "$RUN/direct-baseline.W61bxy/results/p03_packet.jsonl"
+  args=(--packet "$P03_PACKET"
         --worksheet "$OPEN_PACKET/annotator_a/worksheet.jsonl"
-        --reference "$RUN/open-ab-review.iBNvlP/gold.jsonl"
+        --reference "$ISFEED_OPEN_REFERENCE"
         --manifest "$OPEN_PACKET/split_ids.json")
   python -m verification.compare_worker "${args[@]}" --context --output "$OUT/before.json"
   python -m verification.compare_worker "${args[@]}" --compare-to "$OUT/before.json" --output "$OUT/after.json"

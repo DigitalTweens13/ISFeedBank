@@ -45,9 +45,10 @@
 Из корня после [подготовки моделей и окружения](worker.md) при наличии локальных открытых данных выполните команды ниже. Сравнение исторических метрик использует тег. Эталон в расширенной сквозной проверке читается только после обработки сообщений.
 
 ```bash
-export RUN="$PWD/src/individual/MLCode/verification/local_runs"
-export ISFEED_OPEN_PACKET="$RUN/2026-12-02-evaluation-open"
-export ISFEED_OPEN_REFERENCE="$RUN/open-ab-review.iBNvlP/gold.jsonl"
+: "${ISFEED_OPEN_PACKET:?Укажите каталог открытого пакета}"
+: "${ISFEED_OPEN_REFERENCE:?Укажите файл gold.jsonl открытой выборки}"
+: "${P03_PACKET:?Укажите JSONL замера на 250 отзывах}"
+export ISFEED_OPEN_PACKET ISFEED_OPEN_REFERENCE
 export OUT="$(mktemp -d)" ML_THREADS=4 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export ISFEED_ML_REPORT="$OUT/current.json" ISFEED_TEST_REPORT="$OUT/live.json"
 git show ml-baseline-8fa3239:docs/ml/worker-result.json > "$OUT/baseline-live.json"
@@ -55,7 +56,7 @@ git show ml-baseline-8fa3239:docs/ml/worker-after.json > "$OUT/baseline-ml.json"
 (
   cd src/individual/MLCode &&
   python -m verification.compare_worker \
-    --packet "$RUN/direct-baseline.W61bxy/results/p03_packet.jsonl" \
+    --packet "$P03_PACKET" \
     --worksheet "$ISFEED_OPEN_PACKET/annotator_a/worksheet.jsonl" \
     --reference "$ISFEED_OPEN_REFERENCE" --manifest "$ISFEED_OPEN_PACKET/split_ids.json" \
     --output "$ISFEED_ML_REPORT"

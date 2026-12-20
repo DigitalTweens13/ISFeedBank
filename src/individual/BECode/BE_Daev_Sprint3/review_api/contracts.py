@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .privacy import ProtectedText
 
 Identifier = Annotated[str, Field(min_length=1)]
+CaseId = Annotated[str, Field(json_schema_extra={"format": "uuid"})]
 Sentiment = Literal["positive", "negative", "neutral"]
 Status = Literal["queued", "awaiting_topics", "completed", "failed"]
 
@@ -49,7 +50,7 @@ class Failure(Contract):
     error: Annotated[str, Field(min_length=1)]
 
 
-class Period(Contract):
+class AnalyticsPeriod(Contract):
     date_from: date
     date_to: date
     reviews: int
@@ -62,9 +63,14 @@ class Period(Contract):
     complaint_share: float | None
 
 
-class Change(Contract):
+class AnalyticsChange(Contract):
     complaints: int
     complaint_share: float | None
+
+
+# Preserve the storage adapter imports and avoid schema-name collisions.
+Period = AnalyticsPeriod
+Change = AnalyticsChange
 
 
 class Analytics(Contract):
@@ -86,7 +92,7 @@ class CaseDraft(Contract):
 
 class RoutingDecision(Contract):
     topic_id: str
-    case_id: str | None
+    case_id: CaseId | None
     direction: str | None
     unrouted_negative: bool
     reason: str
@@ -119,6 +125,12 @@ class TopicRoute(RouteSettings):
     owner_id: str | None
 
 
+class RouteSnapshot(TopicRoute):
+    """Output always includes the resolved SLA and the allowed direction."""
+    reaction_hours: int = Field(gt=0, strict=True)
+    allowed_direction: Direction | None
+
+
 class RouteEdit(RouteSettings):
     """Compare the original snapshot and update route and owner together."""
     expected: TopicRoute
@@ -135,11 +147,11 @@ class RecentEvent(Contract):
 
 
 class FeedbackCase(Contract):
-    case_id: str
+    case_id: CaseId
     review_id: str
     topic_id: str
     direction: Direction
-    status: str
+    status: CaseStatus
     created_at: datetime
     target_owner_id: str
     reaction_hours: int
@@ -153,19 +165,19 @@ class FeedbackCase(Contract):
 
 class CaseSummary(FeedbackCase):
     preview: str
-    recent_events: list[RecentEvent] = Field(default_factory=list)
+    recent_events: list[RecentEvent]
 
 
 class CaseEvent(Contract):
     at: datetime
-    from_status: str | None
-    to_status: str
+    from_status: CaseStatus | None
+    to_status: CaseStatus
     author_id: str
     reason: str | None
 
 
 class CaseDetail(FeedbackCase):
-    history: list[CaseEvent] = []
+    history: list[CaseEvent]
     review_text: str
     fragment_ids: list[str]
     complaint_ids: list[str]
@@ -175,3 +187,22 @@ class UnroutedNegative(Contract):
     review_id: str
     topic_id: str
     reason: str
+
+
+# The outbox holds the original ISO strings. Keep the offset verbatim for ML retries.
+class PendingCase(Contract):
+    event_type: Literal["case_created"]
+    case_id: CaseId
+    review_id: str = Field(json_schema_extra={"format": "uuid"})
+    occurred_at: str = Field(json_schema_extra={"format": "date-time"})
+    direction: Direction
+
+
+class PublishedCase(Contract):
+    case_id: CaseId
+    published: Literal[True]
+
+
+class Evidence(Contract):
+    fragments: list[Fragment]
+    assignments: list[Assignment]

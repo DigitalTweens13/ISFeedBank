@@ -136,7 +136,7 @@ class BaseQueue:
                     self._to_dead_letter(evicted, "overflow")
             self._storage.push(message)
             self._published += 1
-        logger.debug("Очередь %s: принято сообщение %s", self._name, message.message_id)
+        logger.debug("Очередь %s: принято сообщение %s", self._name, message.log_id)
 
     def get(self) -> Delivery | None:
         """Выдаёт следующее сообщение; до ack оно остаётся неподтверждённым."""
@@ -209,4 +209,4 @@ class BaseQueue:
     def _to_dead_letter(self, message: Message, reason: str) -> None:
         self._dead_letters.append(DeadLetter(message=message, reason=reason, queue=self._name))
         self._dead += 1
-        logger.warning("Очередь %s: сообщение %s -> dead letter (%s)", self._name, message.message_id, reason)
+        logger.warning("Очередь %s: сообщение %s -> dead letter (%s)", self._name, message.log_id, reason)

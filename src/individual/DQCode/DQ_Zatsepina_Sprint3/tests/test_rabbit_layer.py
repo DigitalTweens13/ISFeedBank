@@ -332,3 +332,32 @@ def test_rabbit_components_do_not_import_each_other():
             if isinstance(node, ast.ImportFrom) and node.module:
                 imported = node.module.split(".")[-1]
                 assert imported not in components - {name}, f"rabbitmq.{name} импортирует {node.module}"
+
+
+def test_malformed_body_and_bad_amqp_clock_still_have_delivery_tags(broker, server):
+    from .fake_pika import BasicProperties
+    from message_broker.project_contracts import SchemaValidation
+    raw = broker.connect(LABELING_WORKER).raw.channel()
+    raw.basic_publish(exchange="", routing_key="cases.events.dlq", body=b"private-marker",
+                      properties=BasicProperties(timestamp=2**63 - 1, message_id="private-marker"))
+    channel = broker.connect(BACKGROUND_WORKER).channel()
+    delivery = channel.basic_get("cases.events.dlq")
+    with pytest.raises(MessageValidationError) as error:
+        SchemaValidation("cases.events").validate(delivery.message)
+    assert "private-marker" not in str(error.value) + repr(delivery.body)
+    assert delivery.message.log_id == "-" and delivery.message.message_id == "private-marker"
+    channel.basic_ack(delivery.delivery_tag)
+    assert server.messages("cases.events.dlq") == channel.unacked_count == 0
+
+
+def test_dlq_cli_only_previews_redacted_fingerprints(broker, server, monkeypatch, capsys):
+    import rabbit_cli
+    raw = broker.connect(LABELING_WORKER).raw.channel()
+    for _ in range(28):
+        raw.basic_publish(exchange="", routing_key="cases.events.dlq", body=b'{"token":"private-marker"}')
+    monkeypatch.setattr(rabbit_cli, "build_rabbit_broker", lambda **kw: broker)
+    monkeypatch.setattr("sys.argv", ["rabbit_cli.py", "dlq"])
+    rabbit_cli.main()
+    output = capsys.readouterr().out
+    assert output.count("fingerprint=") == 25 and "private-marker" not in output
+    assert server.messages("cases.events.dlq") == 28

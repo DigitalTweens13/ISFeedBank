@@ -3,6 +3,7 @@ import { prepareBatch, stageLabels, batchStage } from './batch.ts'
 import { latest, maxPeriodDays, duration, type Entry } from './model.ts'
 import { live, submitBatch, readBatchStatus, ReviewConflict } from './source.ts'
 import { Icon, href, rangeLabel } from './ui.tsx'
+import { lastBatch, rememberBatch } from './batch.ts'
 
 // The analyst session owns the queue so switching between sections never aborts it.
 export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void) {
@@ -46,6 +47,17 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
   const [attempted, attempt] = useState(false)
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
+  useEffect(() => {
+    if (live) setBatchId(lastBatch())
+  }, [])
+  useEffect(() => {
+    if (live && batchId) rememberBatch(batchId)
+  }, [batchId])
+  useEffect(() => {
+    if (!batchId || !statusError) return
+    const timer = setTimeout(() => retry((n) => n + 1), 10000)
+    return () => clearTimeout(timer)
+  }, [batchId, statusError, revision])
   function checkExample() {
     const example = [
       {
@@ -78,6 +90,7 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
     issues([])
     setError('')
     setMessage('')
+    if (live) rememberBatch('')
     nameFile(file?.name ?? '')
     if (!file) return
     setBusy(true)
@@ -219,6 +232,22 @@ export function Upload({
   return (
     <>
       <h1>Загрузка отзывов</h1>
+      {batchId && !confirmed && (
+        <section>
+          <h2>Последняя загрузка</h2>
+          <p className="note">Пакет {batchId}</p>
+          {status && (
+            <p className="info" role="status">
+              {stageLabels[stage]}
+              {status.progress !== undefined && ' · Обработано ' + status.progress + '%'}
+            </p>
+          )}
+          {statusError && <p role="alert">{statusError}</p>}
+          <button className="link" onClick={() => retry((n) => n + 1)}>
+            Обновить статус <Icon id="reload" />
+          </button>
+        </section>
+      )}
       <section className="tool">
         <h2>Импорт из JSON</h2>
         <p className="note">

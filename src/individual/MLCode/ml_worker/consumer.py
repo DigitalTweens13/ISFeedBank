@@ -48,12 +48,12 @@ def handle(channel, delivery, *, validation, analyze_task, client):
         validation.validate(delivery.message)
         task = delivery.body
         logger.info("message_id=%s review_id=%s redelivered=%s",
-                    delivery.message.message_id, task["review_id"], delivery.redelivered)
+                    delivery.message.log_id, task["review_id"], delivery.redelivered)
         events = analyze_task(task)
     except (MessageValidationError, InvalidTask) as exc:
         # The schema validator's message may include the review text.
         logger.warning("Rejected message_id=%s reason=%s",
-                       delivery.message.message_id, type(exc).__name__)
+                       delivery.message.log_id, type(exc).__name__)
         channel.basic_nack(delivery.delivery_tag, requeue=False)
         return
 

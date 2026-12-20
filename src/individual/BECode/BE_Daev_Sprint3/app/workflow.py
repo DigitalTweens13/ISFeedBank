@@ -1,7 +1,17 @@
 """Case lifecycle for the local educational profile."""
+import logging
 from datetime import datetime, timezone
+from uuid import UUID
+from typing import get_args
+from review_api.contracts import Direction
+
+from case_processing import Channel, Notification
+from case_processing.memory import RecordingNotifyPort
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+
+from review_api.bg_adapter import ObservedNotifyPort, recover_assignments
+from review_api.event_failures import safe_id
 
 TRANSITIONS = {
     'new': {'in_progress'}, 'escalated': {'in_progress'},
@@ -12,11 +22,14 @@ TRANSITIONS = {
 
 class Change(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
-    role: str
-    direction: str
+    # The session enforces these constraints with 403, not a validation 422.
+    role: str = Field(json_schema_extra={"const": "product_owner"})
+    direction: str = Field(json_schema_extra={"enum": list(get_args(Direction))})
     owner: str
     expected_version: int = Field(ge=1, strict=True)
-    to_status: str
+    # Describe the allowed targets. Check the actual transition only after
+    # verifying ownership and version so stale commands still receive 409.
+    to_status: str = Field(json_schema_extra={"enum": sorted(set.union(*TRANSITIONS.values()))})
     reason: str | None = Field(default=None, max_length=2000)
 
 
@@ -36,16 +49,46 @@ def overdue(row, now):
             and not row['escalated_at'] and datetime.fromisoformat(row['due_at']) < now)
 
 
-def escalate(store, clock=None):
+def monitor(store, notifications, clock=None):
+    """Run on startup and each deadline tick, independently of RabbitMQ."""
+    try:
+        recover_assignments(store, notifications, clock=clock)
+    finally:
+        # A failed assignment must not suspend monitoring of other cases.
+        escalate(store, clock, notifications)
+
+
+def notify_head(row, notifications):
+    if not safe_id(row["case_id"]):
+        logging.error("Invalid escalation identifier")
+        return
+    port = notifications if notifications is not None else RecordingNotifyPort()
+    ObservedNotifyPort(port, "escalation").send(Notification(
+        UUID(row["case_id"]), "head_of_direction:" + row["direction"], Channel.EMAIL,
+        "Просрочено обращение", "Истёк срок первой реакции",
+    ))
+
+
+def escalate(store, clock=None, notifications=None):
+    expired_cases = []
     with store.transaction(write=True) as db:
         now = clock or datetime.now(timezone.utc)
         rows = db.execute("SELECT * FROM feedback_case WHERE status='new' AND due_at IS NOT NULL").fetchall()
         for row in rows:
-            if overdue(row, now):
+            try:
+                expired = overdue(row, now)
+            except (TypeError, ValueError, OverflowError):
+                # Skip damaged legacy timestamps, never the writes for valid cases.
+                logging.error("Invalid deadline case_id=%s", safe_id(row["case_id"]))
+                continue
+            if expired:
                 record(db,row,'escalated',now.isoformat(),'Система','Истёк срок первой реакции')
+                expired_cases.append(row)
+    for row in expired_cases:
+        notify_head(row, notifications)
 
 
-def change_status(store, case_id, cmd):
+def change_status(store, case_id, cmd, *, notifications=None):
     with store.transaction(write=True) as db:
         row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
         if not row:
@@ -60,8 +103,11 @@ def change_status(store, case_id, cmd):
             raise HTTPException(422,'Укажите причину отклонения')
         now = datetime.now(timezone.utc)
         # A late first response between scheduler ticks must also register the breach.
-        if overdue(row, now):
+        late = overdue(row, now)
+        if late:
             record(db,row,'escalated',now.isoformat(),'Система','Истёк срок первой реакции')
             row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
         record(db,row,cmd.to_status,now.isoformat(),cmd.owner,cmd.reason)
+    if late:
+        notify_head(row, notifications)
     return store.get_case(case_id)

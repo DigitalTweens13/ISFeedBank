@@ -1,6 +1,6 @@
-# Передача каталога для приёмки
+# Каталог тем и проверка предсказаний
 
-Официальный прогон использует один замороженный каталог `catalog_v1.json` и одну версию пакета идентификаторов `cx3-ids-v1`. Кандидат, фактические параметры и SHA-256 приведены в [отчёте](../../../../docs/ml/details/topics.md#quality-report). Оценка по 300 отзывам начинается после получения двух независимых разметок и согласованного эталона. Результаты разработки приведены отдельно.
+Для официального прогона зафиксируйте [catalog_v1.json](catalog_v1.json) и манифест нового пакета по [протоколу Ц3](../verification/evaluation_protocol.md). Прежний пакет `cx3-ids-v1` служит только для диагностики. Кандидат, фактические параметры и SHA-256 приведены в [отчёте](../../../../docs/ml/details/topics.md#quality-report). Оценка по 300 отзывам начинается после получения двух независимых разметок и согласованного эталона. Результаты разработки приведены отдельно.
 
 ## Справочник ручной разметки
 
@@ -20,18 +20,18 @@
 
 У отзыва может быть несколько предметных тем. Для каждой храните ID и тональность с опорой на фрагмент. Один отзыв может содержать несколько фрагментов одной темы и разных тональностей. По паре `(review_id, topic_id)` для приёмки применяется `negative_priority_v1`. Две причины недовольства в переводах получают разные `complaint_id` при одном `topic_id: 101`.
 
-## Inference для агента 3
+## Проверка каталога на прежней выборке
 
-Из `src/individual/MLCode`. Первая команда читает только строки нужной выборки после проверки SHA-256 исходного CSV. Для прогона разработки замените `acceptance` на `development` в обеих командах.
+Из `src/individual/MLCode` задайте `SOURCE` для обезличенного CSV прежней выборки и `WORK` для нового приватного каталога вне Git. Первая команда читает только строки нужной выборки после проверки SHA-256 исходного CSV. Для прогона разработки замените `acceptance` на `development` в обеих командах.
 
 ```bash
 CATALOG=review_topics/catalog_v1.json
 SHA=db5c5e73d9c57b89e02cd7952809f0110de6b6071a52b5f201ab8d5768c4a43c
 python -m review_topics.quality_cli prepare \
-  /home/dardepml/Downloads/all_reviews.csv review_annotation/split_ids.json \
-  /tmp/isfeed-acceptance-fragments.json --split acceptance
+  "$SOURCE" review_annotation/split_ids.json \
+  "$WORK/fragments.json" --split acceptance
 python -m review_topics.quality_cli infer \
-  "$CATALOG" /tmp/isfeed-acceptance-fragments.json /tmp/isfeed-acceptance-predictions.jsonl \
+  "$CATALOG" "$WORK/fragments.json" "$WORK/predictions.jsonl" \
   --manifest review_annotation/split_ids.json --split acceptance --catalog-sha256 "$SHA"
 ```
 
@@ -52,7 +52,7 @@ rows = infer(catalog, encoder, review_ids, fragments)
 
 ```bash
 python -m review_topics.quality_cli discover \
-  review_topics/catalog_v1.json /tmp/accumulated-fragments.json /tmp/catalog-next.json \
+  review_topics/catalog_v1.json "$WORK/accumulated-fragments.json" "$WORK/catalog-next.json" \
   --topics 8 --min-reviews 3 --method emeans
 ```
 

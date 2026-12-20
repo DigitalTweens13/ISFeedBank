@@ -7,7 +7,7 @@ const button = (p, name) =>
 (async () => {
   await verify();
   const b = await chromium.launch({
-    executablePath:
+    executablePath: process.env.CHROME_BIN ||
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   async function enter(role) {
@@ -190,7 +190,12 @@ const button = (p, name) =>
     await a.locator(".topicPicker select").selectOption("108");
     await a.getByText("Тема № 108", { exact: true }).waitFor();
     assert.equal(
-      await a.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      // A stable scrollbar gutter can reserve 15px on Linux even at zero overflow.
+      await a.evaluate(() => {
+        const root = document.scrollingElement;
+        root.scrollLeft = root.scrollWidth;
+        return root.scrollLeft;
+      }),
       0,
     );
     await a.screenshot({ path: artifact("topics.png") });

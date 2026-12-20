@@ -1,33 +1,28 @@
 openapi: 3.1.0
-
 info:
   title: ISFeedBank — Backend API
   version: 1.0.0
-  description: |
-    Контракт REST API информационной системы управления обратной связью
-    клиентов банка. Единственный источник правды для клиентов (веб-панель,
-    мобильное приложение) и для серверной реализации.
+  description: 'Модель полной панели MVP. Серверный префикс указан в servers.
 
+    x-availability: mvp, demo, internal или target (только проект).
+
+    x-gateway: разрешён ли маршрут шлюзом демостенда после входа.
+
+    x-roles: допустимые роли локальной сессии по HTTPBearer.
+
+    x-target-operation: отдельный целевой формат с bearerAuth, в MVP не доступен.
+
+    У доступа через шлюз есть дополнительные ограничения, см. README пакета.'
 servers:
-  - url: https://api.isfeedbank.local/api/v1
-    description: Продуктивный контур
-
+- {url: /api/v1}
 tags:
-  - name: feedback
-    description: Приём и разметка отзывов
-  - name: analytics
-    description: Дашборд и отчёты
-  - name: cases
-    description: Обращения и статусы
-  - name: dictionaries
-    description: Справочники
-  - name: session
-    description: Аутентификация и роли
-  - name: admin
-    description: Административные операции
-
+- {name: feedback, description: Приём и разметка отзывов}
+- {name: analytics, description: Дашборд и отчёты}
+- {name: cases, description: Обращения и статусы}
+- {name: dictionaries, description: Справочники}
+- {name: session, description: Аутентификация и роли}
+- {name: admin, description: Административные операции}
 paths:
-  # ───────── session ─────────
   /session/me:
     get:
       tags: [session]
@@ -38,170 +33,326 @@ paths:
           description: Профиль сотрудника
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionDto' }
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-
-  # ───────── feedback ─────────
+              schema: {$ref: '#/components/schemas/SessionDto'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+      x-availability: target
+      x-gateway: false
+      security:
+      - bearerAuth: []
   /feedback/batches:
     post:
       tags: [feedback]
-      summary: Принять пакет отзывов от аналитика
+      summary: Upload
       operationId: uploadFeedbackBatch
       requestBody:
-        required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ReviewBatch' }
+            schema: {$ref: '#/components/schemas/ReviewBatch'}
+        required: true
       responses:
         '202':
-          description: Пакет принят, задачи разметки поставлены
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BatchReport' }
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
+              schema: {$ref: '#/components/schemas/BatchReport'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      security:
+      - HTTPBearer: []
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [cx_analyst]
+      description: Атомарный приём. Источник по умолчанию file_import. Ошибка одной строки отменяет пакет. Разметка
+        асинхронная.
   /review-batches/{batch_id}:
     get:
       tags: [feedback]
-      summary: Статус обработки пакета
+      summary: Progress
       operationId: getReviewBatchStatus
+      security:
+      - HTTPBearer: []
       parameters:
-        - name: batch_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+      - name: batch_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
       responses:
         '200':
-          description: Статус пакета
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BatchStatusDto' }
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  # ───────── analytics ─────────
+              schema: {$ref: '#/components/schemas/BatchStatusDto'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [cx_analyst]
+      description: done означает успешную разметку всех отзывов. Прогресс 100 возможен и при failed. Назначение
+        проверяется отдельно.
   /analytics/dashboard:
     get:
-      tags: [analytics]
-      summary: Агрегаты дашборда настроений за период
+      tags: [Analytics]
+      summary: Dashboard
       operationId: getDashboard
       parameters:
+      - name: date_from
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      - name: date_to
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      - name: topic_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - {type: string, minLength: 1}
+          - {type: 'null'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Analytics'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+      x-target-operation:
+        tags: [analytics]
+        summary: Агрегаты дашборда настроений за период
+        parameters:
         - name: period
           in: query
           required: true
-          schema: { $ref: '#/components/schemas/Period' }
+          schema: {$ref: '#/components/schemas/Period'}
         - name: topics
           in: query
           schema:
             type: array
-            items: { type: string }
-      responses:
-        '200':
-          description: Агрегаты дашборда
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DashboardDto' }
-
+            items: {type: string}
+        responses:
+          '200':
+            description: Агрегаты дашборда
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/DashboardDto'}
+        security:
+        - bearerAuth: []
+      description: Даты включительно. До одной темы. Уникальные завершённые отзывы по каждой тональности, решения
+        по парам отзыв–тема. selected и previous охватывают одинаковое число дней, change отражает разницу по жалобам.
   /reports:
     get:
       tags: [analytics]
       summary: Отчёт о закрытых обращениях и времени реакции
       operationId: getReport
       parameters:
-        - name: period
-          in: query
-          required: true
-          schema: { $ref: '#/components/schemas/Period' }
+      - name: period
+        in: query
+        required: true
+        schema: {$ref: '#/components/schemas/Period'}
       responses:
         '200':
           description: Отчёт за период
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ReportDto' }
-
-  # ───────── cases ─────────
+              schema: {$ref: '#/components/schemas/ReportDto'}
+      x-availability: target
+      x-gateway: false
+      security:
+      - bearerAuth: []
   /cases:
     get:
-      tags: [cases]
-      summary: Список обращений направления с фильтром
+      tags: [Cases]
+      summary: Cases
       operationId: listCases
+      security:
+      - HTTPBearer: []
       parameters:
-        - name: status
-          in: query
-          schema: { $ref: '#/components/schemas/CaseStatus' }
-        - name: direction
-          in: query
-          schema: { type: string }
-        - name: escalated
-          in: query
-          schema: { type: boolean }
+      - name: direction
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum: [cards, mortgage, mobile_app, branches]
+            type: string
+          - {type: 'null'}
+      - name: review_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      - name: limit
+        in: query
+        required: false
+        schema: {type: integer, maximum: 500, minimum: 1, default: 100}
+      - name: after
+        in: query
+        required: false
+        schema: {type: string, default: ''}
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum: [new, in_progress, on_review, rejected, closed, escalated]
+            type: string
+          - {type: 'null'}
+      - name: escalated
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - {type: boolean}
+          - {type: 'null'}
       responses:
         '200':
-          description: Список обращений
+          description: Successful Response
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/CaseDto' }
-
+                items: {$ref: '#/components/schemas/CaseSummary'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [cx_analyst, product_owner, head_of_direction]
+      x-target-operation:
+        tags: [cases]
+        summary: Список обращений направления с фильтром
+        parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/CaseStatus'}
+        - name: direction
+          in: query
+          schema: {type: string}
+        - name: escalated
+          in: query
+          schema: {type: boolean}
+        responses:
+          '200':
+            description: Список обращений
+            content:
+              application/json:
+                schema:
+                  type: array
+                  items: {$ref: '#/components/schemas/CaseDto'}
+        security:
+        - bearerAuth: []
   /cases/{case_id}:
     get:
-      tags: [cases]
-      summary: Карточка обращения с историей статусов
+      tags: [Cases]
+      summary: Case Detail
       operationId: getCase
+      security:
+      - HTTPBearer: []
       parameters:
-        - name: case_id
-          in: path
-          required: true
-          schema: { type: string, format: uuid }
+      - name: case_id
+        in: path
+        required: true
+        schema: {type: string}
       responses:
         '200':
-          description: Карточка обращения
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CaseDetailsDto' }
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /cases/{case_id}/status:
-    patch:
-      tags: [cases]
-      summary: Смена статуса обращения
-      operationId: patchCaseStatus
-      parameters:
+              schema: {$ref: '#/components/schemas/CaseDetail'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [product_owner, head_of_direction]
+      x-target-operation:
+        tags: [cases]
+        summary: Карточка обращения с историей статусов
+        parameters:
         - name: case_id
           in: path
           required: true
-          schema: { type: string, format: uuid }
+          schema: {type: string, format: uuid}
+        responses:
+          '200':
+            description: Карточка обращения
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CaseDetailsDto'}
+          '404': {$ref: '#/components/responses/NotFound'}
+        security:
+        - bearerAuth: []
+  /cases/{case_id}/status:
+    patch:
+      summary: Transition
+      operationId: patchCaseStatus
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema: {type: string}
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/StatusChange' }
+            schema: {$ref: '#/components/schemas/Change'}
       responses:
         '200':
-          description: Обновлённое обращение
+          description: Successful Response
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CaseDto' }
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-
-  # ───────── dictionaries ─────────
+              schema: {$ref: '#/components/schemas/CaseDetail'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [product_owner]
+      x-target-operation:
+        tags: [cases]
+        summary: Смена статуса обращения
+        parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusChange'}
+        responses:
+          '200':
+            description: Обновлённое обращение
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CaseDto'}
+          '409': {$ref: '#/components/responses/Conflict'}
+          '422': {$ref: '#/components/responses/UnprocessableEntity'}
+        security:
+        - bearerAuth: []
+      description: Только назначенный владелец. role, direction, owner сверяются с сессией. Для rejected обязательна
+        непустая reason. Конфликт версии возвращает 409 без изменений.
   /dictionaries/{kind}:
     parameters:
-      - name: kind
-        in: path
-        required: true
-        schema:
-          type: string
-          enum: [topics, owners, sla]
+    - name: kind
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [topics, owners, sla]
     get:
       tags: [dictionaries]
       summary: Записи справочника
@@ -213,7 +364,11 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: '#/components/schemas/DictionaryEntryDto' }
+                items: {$ref: '#/components/schemas/DictionaryEntryDto'}
+      x-availability: target
+      x-gateway: false
+      security:
+      - bearerAuth: []
     post:
       tags: [dictionaries]
       summary: Создать запись справочника
@@ -222,17 +377,18 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/DictionaryEntryDto' }
+            schema: {$ref: '#/components/schemas/DictionaryEntryDto'}
       responses:
         '201':
           description: Запись создана
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/DictionaryEntryDto' }
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-
-  # ───────── devices ─────────
+              schema: {$ref: '#/components/schemas/DictionaryEntryDto'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+      x-availability: target
+      x-gateway: false
+      security:
+      - bearerAuth: []
   /devices:
     post:
       tags: [session]
@@ -242,12 +398,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/DeviceRegistration' }
+            schema: {$ref: '#/components/schemas/DeviceRegistration'}
       responses:
-        '204':
-          description: Токен сохранён
-
-  # ───────── admin ─────────
+        '204': {description: Токен сохранён}
+      x-availability: target
+      x-gateway: false
+      security:
+      - bearerAuth: []
   /admin/strategies:
     put:
       tags: [admin]
@@ -257,193 +414,727 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/StrategySwitch' }
+            schema: {$ref: '#/components/schemas/StrategySwitch'}
       responses:
         '200':
           description: Стратегия переключена
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/StrategySwitch' }
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
+              schema: {$ref: '#/components/schemas/StrategySwitch'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+      x-availability: target
+      x-gateway: false
+      security:
+      - bearerAuth: []
+  /demo/session:
+    post:
+      tags: [Local demo]
+      summary: Start
+      operationId: start_api_v1_demo_session_post
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Profile'}
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Grant'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: demo
+      x-gateway: true
+    delete:
+      tags: [Local demo]
+      summary: End
+      operationId: end_api_v1_demo_session_delete
+      responses:
+        '204': {description: Successful Response}
+        '401': {$ref: '#/components/responses/Backend401'}
+      security:
+      - HTTPBearer: []
+      x-availability: demo
+      x-gateway: true
+      x-roles: [cx_analyst, product_owner, head_of_direction, admin]
+  /reviews:
+    post:
+      tags: [Reviews]
+      summary: Submit
+      operationId: submit_api_v1_reviews_post
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Review'}
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      security:
+      - HTTPBearer: []
+      x-roles: [cx_analyst]
+      x-availability: internal
+      x-gateway: false
+  /labeling-tasks:
+    post:
+      tags: [AMQP bridge]
+      summary: Submit Labeling
+      operationId: submit_labeling_api_v1_labeling_tasks_post
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LabelingInput'}
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      security:
+      - HTTPBearer: []
+      x-roles: [cx_analyst]
+      x-availability: internal
+      x-gateway: false
+  /jobs:
+    get:
+      tags: [Jobs]
+      summary: List Jobs
+      operationId: list_jobs_api_v1_jobs_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum: [queued, awaiting_topics, completed, failed]
+            type: string
+          - {type: 'null'}
+      - name: limit
+        in: query
+        required: false
+        schema: {type: integer, maximum: 500, minimum: 1, default: 100}
+      - name: after
+        in: query
+        required: false
+        schema: {type: string, default: ''}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Job'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}:
+    get:
+      tags: [Jobs]
+      summary: Get Job
+      operationId: get_job_api_v1_jobs__job_id__get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/review:
+    get:
+      tags: [ML]
+      summary: Get Review
+      operationId: get_review_api_v1_jobs__job_id__review_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Review'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/fragments:
+    put:
+      tags: [ML]
+      summary: Put Fragments
+      operationId: put_fragments_api_v1_jobs__job_id__fragments_put
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {$ref: '#/components/schemas/Fragment'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+    get:
+      tags: [ML]
+      summary: Get Fragments
+      operationId: get_fragments_api_v1_jobs__job_id__fragments_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Fragment'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/assignments:
+    put:
+      tags: [ML]
+      summary: Put Assignments
+      operationId: put_assignments_api_v1_jobs__job_id__assignments_put
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {$ref: '#/components/schemas/Assignment'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+    get:
+      tags: [ML]
+      summary: Get Assignments
+      operationId: get_assignments_api_v1_jobs__job_id__assignments_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Assignment'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/failure:
+    put:
+      tags: [Jobs]
+      summary: Put Failure
+      operationId: put_failure_api_v1_jobs__job_id__failure_put
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Failure'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/result:
+    get:
+      tags: [Jobs]
+      summary: Get Result
+      operationId: get_result_api_v1_jobs__job_id__result_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewResult'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/case-events:
+    get:
+      tags: [AMQP bridge]
+      summary: Pending Case Events
+      operationId: pending_case_events_api_v1_jobs__job_id__case_events_get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/PendingCase'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /jobs/{job_id}/case-events/{case_id}/published:
+    put:
+      tags: [AMQP bridge]
+      summary: Mark Case Published
+      operationId: mark_case_published_api_v1_jobs__job_id__case_events__case_id__published_put
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      - name: case_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublishedCase'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /routing/topics:
+    get:
+      tags: [Routing]
+      summary: Routes
+      operationId: routes_api_v1_routing_topics_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items: {$ref: '#/components/schemas/RouteSnapshot'}
+                type: array
+        '401': {$ref: '#/components/responses/Backend401'}
+      security:
+      - HTTPBearer: []
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [cx_analyst, product_owner, head_of_direction, admin]
+  /routing/topics/{topic_id}:
+    put:
+      tags: [Routing]
+      summary: Configure Route
+      operationId: configure_route_api_v1_routing_topics__topic_id__put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: topic_id
+        in: path
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - {$ref: '#/components/schemas/RouteEdit'}
+              - {$ref: '#/components/schemas/RouteSettings'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RouteSnapshot'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [admin]
+  /routing/directions/{direction}/owner:
+    put:
+      tags: [Routing]
+      summary: Configure Owner
+      operationId: configure_owner_api_v1_routing_directions__direction__owner_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: direction
+        in: path
+        required: true
+        schema:
+          enum: [cards, mortgage, mobile_app, branches]
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OwnerSettings'}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerSettings'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+      x-roles: [admin]
+  /analytics/unrouted-negatives:
+    get:
+      tags: [Analytics]
+      summary: Unrouted
+      operationId: unrouted_api_v1_analytics_unrouted_negatives_get
+      parameters:
+      - name: date_from
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      - name: date_to
+        in: query
+        required: true
+        schema: {type: string, format: date}
+      - name: topic_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      - name: limit
+        in: query
+        required: false
+        schema: {type: integer, maximum: 500, minimum: 1, default: 100}
+      - name: offset
+        in: query
+        required: false
+        schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/UnroutedNegative'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: internal
+      x-gateway: false
+  /panel/evidence/{job_id}:
+    get:
+      tags: [feedback]
+      summary: Evidence
+      operationId: evidence_api_v1_panel_evidence__job_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: {type: string}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Evidence'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+        '404': {$ref: '#/components/responses/Backend404'}
+        '409': {$ref: '#/components/responses/Backend409'}
+        '422': {$ref: '#/components/responses/Backend422'}
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [cx_analyst]
+  /panel/snapshot:
+    get:
+      summary: Snapshot
+      operationId: snapshot_api_v1_panel_snapshot_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items: {$ref: '#/components/schemas/PanelReview'}
+                type: array
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
+      security:
+      - HTTPBearer: []
+      x-availability: mvp
+      x-gateway: true
+      x-roles: [cx_analyst]
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-
+      description: Целевой JWT, вход через IAM/OIDC
+    HTTPBearer:
+      type: http
+      description: Локальный JWT демосессии
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     SessionDto:
       type: object
       required: [employee_id, roles]
       properties:
-        employee_id: { type: string }
-        full_name:   { type: string }
+        employee_id: {type: string}
+        full_name: {type: string}
         roles:
           type: array
-          items: { $ref: '#/components/schemas/Role' }
-
+          items: {$ref: '#/components/schemas/Role'}
     Role:
       type: string
       enum: [cx_analyst, product_owner, head_of_direction, admin]
-
     DeviceRegistration:
       type: object
       required: [token, platform]
       properties:
-        token:    { type: string }
-        platform: { type: string, enum: [ios, android] }
-        provider: { type: string, enum: [apns, rustore, fcm, hms] }
-
+        token: {type: string}
+        platform:
+          type: string
+          enum: [ios, android]
+        provider:
+          type: string
+          enum: [apns, rustore, fcm, hms]
     ReviewBatch:
+      properties:
+        batch_id:
+          anyOf:
+          - {type: string, format: uuid}
+          - {type: 'null'}
+        reviews:
+          items: {$ref: '#/components/schemas/RawReview'}
+          type: array
+          maxItems: 1000
+          minItems: 1
       type: object
       required: [reviews]
-      properties:
-        batch_id: { type: string, format: uuid }
-        reviews:
-          type: array
-          minItems: 1
-          maxItems: 1000
-          items: { $ref: '#/components/schemas/RawReview' }
-
     RawReview:
+      properties:
+        external_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        source:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        text: {type: string, maxLength: 20000, minLength: 5}
+        rating: {type: integer, maximum: 5, minimum: 1}
+        published_at: {type: string, format: date-time}
+        author:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
       type: object
       required: [text, rating, published_at]
-      properties:
-        external_id:  { type: string }
-        source:       { type: string }
-        text:         { type: string, minLength: 5, maxLength: 20000 }
-        rating:       { type: integer, minimum: 1, maximum: 5 }
-        published_at: { type: string, format: date-time }
-        author:       { type: string }
-
     BatchReport:
+      properties:
+        batch_id: {type: string, format: uuid}
+        accepted: {type: integer, minimum: 0}
+        rejected: {type: integer, minimum: 0}
+        warnings:
+          anyOf:
+          - items: {type: string}
+            type: array
+          - {type: 'null'}
+        markup_queued:
+          anyOf:
+          - {type: boolean}
+          - {type: 'null'}
       type: object
       required: [batch_id, accepted, rejected]
-      properties:
-        batch_id:      { type: string, format: uuid }
-        accepted:      { type: integer, minimum: 0 }
-        rejected:      { type: integer, minimum: 0 }
-        warnings:      { type: array, items: { type: string } }
-        markup_queued: { type: boolean }
-
     BatchStatusDto:
+      properties:
+        batch_id: {type: string, format: uuid}
+        state: {$ref: '#/components/schemas/State'}
+        progress:
+          anyOf:
+          - {type: integer, maximum: 100, minimum: 0}
+          - {type: 'null'}
       type: object
       required: [batch_id, state]
-      properties:
-        batch_id: { type: string, format: uuid }
-        state:
-          type: string
-          enum: [received, queued, labeling, done, failed]
-        progress: { type: integer, minimum: 0, maximum: 100 }
-
     Period:
       type: object
       required: [from, to]
       properties:
-        from: { type: string, format: date }
-        to:   { type: string, format: date }
-
+        from: {type: string, format: date}
+        to: {type: string, format: date}
     DashboardDto:
       type: object
       required: [period, sentiment, topics, cached]
       properties:
-        period: { $ref: '#/components/schemas/Period' }
-        cached: { type: boolean }
+        period: {$ref: '#/components/schemas/Period'}
+        cached: {type: boolean}
         sentiment:
           type: object
           properties:
-            positive: { type: number, format: float }
-            neutral:  { type: number, format: float }
-            negative: { type: number, format: float }
+            positive: {type: number, format: float}
+            neutral: {type: number, format: float}
+            negative: {type: number, format: float}
         topics:
           type: array
           items:
             type: object
             properties:
-              topic_id:   { type: string }
-              topic_name: { type: string }
-              total:      { type: integer }
+              topic_id: {type: string}
+              topic_name: {type: string}
+              total: {type: integer}
               dynamics:
                 type: array
                 items:
                   type: object
                   properties:
-                    date:  { type: string, format: date }
-                    value: { type: integer }
-
+                    date: {type: string, format: date}
+                    value: {type: integer}
     ReportDto:
       type: object
       required: [period, closed_cases, avg_reaction_hours]
       properties:
-        period:             { $ref: '#/components/schemas/Period' }
-        closed_cases:       { type: integer }
-        avg_reaction_hours: { type: number, format: float }
+        period: {$ref: '#/components/schemas/Period'}
+        closed_cases: {type: integer}
+        avg_reaction_hours: {type: number, format: float}
         by_direction:
           type: array
           items:
             type: object
             properties:
-              direction: { type: string }
-              closed:    { type: integer }
-
+              direction: {type: string}
+              closed: {type: integer}
     CaseStatus:
       type: string
       enum: [new, in_progress, on_review, rejected, closed, escalated]
-
     CaseDto:
       type: object
       required: [case_id, status, owner_id, created_at, due_at, version]
       properties:
-        case_id:    { type: string, format: uuid }
-        review_id:  { type: string }
-        topic_id:   { type: string }
-        direction:  { type: string }
-        owner_id:   { type: string }
-        status:     { $ref: '#/components/schemas/CaseStatus' }
-        created_at: { type: string, format: date-time }
-        due_at:     { type: string, format: date-time }
-        escalated:  { type: boolean }
-        version:    { type: integer }
-
+        case_id: {type: string, format: uuid}
+        review_id: {type: string}
+        topic_id: {type: string}
+        direction: {type: string}
+        owner_id: {type: string}
+        status: {$ref: '#/components/schemas/CaseStatus'}
+        created_at: {type: string, format: date-time}
+        due_at: {type: string, format: date-time}
+        escalated: {type: boolean}
+        version: {type: integer}
     CaseDetailsDto:
       allOf:
-        - $ref: '#/components/schemas/CaseDto'
-        - type: object
-          properties:
-            review_text: { type: string }
-            history:
-              type: array
-              items: { $ref: '#/components/schemas/StatusChangeRecord' }
-
+      - {$ref: '#/components/schemas/CaseDto'}
+      - type: object
+        properties:
+          review_text: {type: string}
+          history:
+            type: array
+            items: {$ref: '#/components/schemas/StatusChangeRecord'}
     StatusChangeRecord:
       type: object
       required: [at, from_status, to_status, author_id]
       properties:
-        at:          { type: string, format: date-time }
-        from_status: { $ref: '#/components/schemas/CaseStatus' }
-        to_status:   { $ref: '#/components/schemas/CaseStatus' }
-        author_id:   { type: string }
-        reason:      { type: string }
-
+        at: {type: string, format: date-time}
+        from_status: {$ref: '#/components/schemas/CaseStatus'}
+        to_status: {$ref: '#/components/schemas/CaseStatus'}
+        author_id: {type: string}
+        reason: {type: string}
     StatusChange:
       type: object
       required: [to_status, expected_version]
       properties:
-        to_status:        { $ref: '#/components/schemas/CaseStatus' }
-        expected_version: { type: integer }
-        reason:           { type: string }
-
+        to_status: {$ref: '#/components/schemas/CaseStatus'}
+        expected_version: {type: integer}
+        reason: {type: string}
     DictionaryEntryDto:
       type: object
       required: [id, name]
       properties:
-        id:   { type: string }
-        name: { type: string }
-        meta: { type: object, additionalProperties: true }
-
+        id: {type: string}
+        name: {type: string}
+        meta: {type: object, additionalProperties: true}
     StrategySwitch:
       type: object
       required: [module, kind, name]
@@ -451,18 +1142,543 @@ components:
         module:
           type: string
           enum: [ingestion, analytics, responses, auth]
-        kind: { type: string }
-        name: { type: string }
-
+        kind: {type: string}
+        name: {type: string}
+    Analytics:
+      properties:
+        selected: {$ref: '#/components/schemas/AnalyticsPeriod'}
+        previous: {$ref: '#/components/schemas/AnalyticsPeriod'}
+        change: {$ref: '#/components/schemas/AnalyticsChange'}
+      additionalProperties: false
+      type: object
+      required: [selected, previous, change]
+    AnalyticsChange:
+      properties:
+        complaints: {type: integer}
+        complaint_share:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [complaints, complaint_share]
+    AnalyticsPeriod:
+      properties:
+        date_from: {type: string, format: date}
+        date_to: {type: string, format: date}
+        reviews: {type: integer}
+        registered_cases: {type: integer}
+        unrouted_negatives: {type: integer}
+        positive: {type: integer}
+        negative: {type: integer}
+        neutral: {type: integer}
+        complaints: {type: integer}
+        complaint_share:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [date_from, date_to, reviews, registered_cases, unrouted_negatives, positive, negative, neutral,
+        complaints, complaint_share]
+    Assignment:
+      properties:
+        fragment_id: {type: string, minLength: 1}
+        topic_id:
+          anyOf:
+          - {type: string, minLength: 1}
+          - {type: 'null'}
+        complaint_id:
+          anyOf:
+          - {type: string, minLength: 1}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [fragment_id, topic_id, complaint_id]
+    CaseDetail:
+      properties:
+        case_id: {type: string, format: uuid}
+        review_id: {type: string}
+        topic_id: {type: string}
+        direction:
+          type: string
+          enum: [cards, mortgage, mobile_app, branches]
+        status:
+          type: string
+          enum: [new, in_progress, on_review, rejected, closed, escalated]
+        created_at: {type: string, format: date-time}
+        target_owner_id: {type: string}
+        reaction_hours: {type: integer}
+        owner_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        due_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        first_reaction_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        escalated_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        closed_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        version: {type: integer}
+        history:
+          items: {$ref: '#/components/schemas/CaseEvent'}
+          type: array
+        review_text: {type: string}
+        fragment_ids:
+          items: {type: string}
+          type: array
+        complaint_ids:
+          items: {type: string}
+          type: array
+      additionalProperties: false
+      type: object
+      required: [case_id, review_id, topic_id, direction, status, created_at, target_owner_id, reaction_hours, owner_id,
+        due_at, first_reaction_at, escalated_at, closed_at, version, history, review_text, fragment_ids, complaint_ids]
+    CaseDraft:
+      properties:
+        topic_id: {type: string, minLength: 1}
+        fragment_ids:
+          items: {type: string, minLength: 1}
+          type: array
+        complaint_ids:
+          items: {type: string, minLength: 1}
+          type: array
+      additionalProperties: false
+      type: object
+      required: [topic_id, fragment_ids, complaint_ids]
+    CaseEvent:
+      properties:
+        at: {type: string, format: date-time}
+        from_status:
+          anyOf:
+          - type: string
+            enum: [new, in_progress, on_review, rejected, closed, escalated]
+          - {type: 'null'}
+        to_status:
+          type: string
+          enum: [new, in_progress, on_review, rejected, closed, escalated]
+        author_id: {type: string}
+        reason:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [at, from_status, to_status, author_id, reason]
+    CaseSummary:
+      properties:
+        case_id: {type: string, format: uuid}
+        review_id: {type: string}
+        topic_id: {type: string}
+        direction:
+          type: string
+          enum: [cards, mortgage, mobile_app, branches]
+        status:
+          type: string
+          enum: [new, in_progress, on_review, rejected, closed, escalated]
+        created_at: {type: string, format: date-time}
+        target_owner_id: {type: string}
+        reaction_hours: {type: integer}
+        owner_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        due_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        first_reaction_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        escalated_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        closed_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        version: {type: integer}
+        preview: {type: string}
+        recent_events:
+          items: {$ref: '#/components/schemas/RecentEvent'}
+          type: array
+      additionalProperties: false
+      type: object
+      required: [case_id, review_id, topic_id, direction, status, created_at, target_owner_id, reaction_hours, owner_id,
+        due_at, first_reaction_at, escalated_at, closed_at, version, preview, recent_events]
+    Change:
+      properties:
+        role: {type: string, const: product_owner}
+        direction:
+          type: string
+          enum: [cards, mortgage, mobile_app, branches]
+        owner: {type: string}
+        expected_version: {type: integer, minimum: 1}
+        to_status:
+          type: string
+          enum: [closed, in_progress, on_review, rejected]
+        reason:
+          anyOf:
+          - {type: string, maxLength: 2000}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [role, direction, owner, expected_version, to_status]
+    Decision:
+      properties:
+        topic_id: {type: string}
+        reason: {type: string}
+        case_id:
+          anyOf:
+          - {type: string, format: uuid}
+          - {type: 'null'}
+        status:
+          anyOf:
+          - type: string
+            enum: [new, in_progress, on_review, rejected, closed, escalated]
+          - {type: 'null'}
+        direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+      type: object
+      required: [topic_id, reason, case_id, status, direction]
+    ErrorDetail:
+      properties:
+        detail: {type: string}
+      type: object
+      required: [detail]
+    Evidence:
+      properties:
+        fragments:
+          items: {$ref: '#/components/schemas/Fragment'}
+          type: array
+        assignments:
+          items: {$ref: '#/components/schemas/Assignment'}
+          type: array
+      additionalProperties: false
+      type: object
+      required: [fragments, assignments]
+    Failure:
+      properties:
+        error: {type: string, minLength: 1}
+      additionalProperties: false
+      type: object
+      required: [error]
+    Fragment:
+      properties:
+        review_id: {type: string, minLength: 1}
+        fragment_id: {type: string, minLength: 1}
+        start: {type: integer, minimum: 0}
+        end: {type: integer, exclusiveMinimum: 0}
+        text: {type: string, minLength: 1}
+        sentiment:
+          type: string
+          enum: [positive, negative, neutral]
+      additionalProperties: false
+      type: object
+      required: [review_id, fragment_id, start, end, text, sentiment]
+    Grant:
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, const: Bearer}
+        owner:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      type: object
+      required: [access_token, token_type, owner]
+    InvalidRequest:
+      properties:
+        detail:
+          anyOf:
+          - {type: string}
+          - items: {$ref: '#/components/schemas/Issue'}
+            type: array
+      type: object
+      required: [detail]
+    Issue:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - {type: string}
+            - {type: integer}
+          type: array
+        msg: {type: string}
+        type: {type: string}
+      additionalProperties: false
+      type: object
+      required: [loc, msg, type]
+    Job:
+      properties:
+        job_id: {type: string, minLength: 1}
+        review_id: {type: string, minLength: 1}
+        status:
+          type: string
+          enum: [queued, awaiting_topics, completed, failed]
+        error:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [job_id, review_id, status, error]
+    LabelingInput:
+      properties:
+        review_id: {type: string, format: uuid}
+        text: {type: string, maxLength: 20000, minLength: 1}
+        source:
+          type: string
+          enum: [banki_ru, sravni_ru, app_store, google_play, file_import, api_batch]
+        rating: {type: integer, maximum: 5, minimum: 1}
+        published_at: {type: string, format: date-time}
+        batch_id:
+          anyOf:
+          - {type: string, format: uuid}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [review_id, text, source, rating, published_at]
+    OwnerSettings:
+      properties:
+        owner_id: {type: string, minLength: 1, pattern: ^\S+$}
+      additionalProperties: false
+      type: object
+      required: [owner_id]
+    PanelReview:
+      properties:
+        id: {type: string}
+        date: {type: string, format: date}
+        text: {type: string}
+        source:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        rating:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+        status:
+          type: string
+          enum: [queued, awaiting_topics, completed, failed]
+        pairs:
+          items: {$ref: '#/components/schemas/TopicPair'}
+          type: array
+        decisions:
+          items: {$ref: '#/components/schemas/Decision'}
+          type: array
+      type: object
+      required: [id, date, text, source, rating, status, pairs, decisions]
+    PendingCase:
+      properties:
+        event_type: {type: string, const: case_created}
+        case_id: {type: string, format: uuid}
+        review_id: {type: string, format: uuid}
+        occurred_at: {type: string, format: date-time}
+        direction:
+          type: string
+          enum: [cards, mortgage, mobile_app, branches]
+      additionalProperties: false
+      type: object
+      required: [event_type, case_id, review_id, occurred_at, direction]
+    Profile:
+      properties:
+        role:
+          type: string
+          enum: [cx_analyst, product_owner, head_of_direction, admin]
+        direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+        owner:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [role]
+    PublishedCase:
+      properties:
+        case_id: {type: string, format: uuid}
+        published: {type: boolean, const: true}
+      additionalProperties: false
+      type: object
+      required: [case_id, published]
+    RecentEvent:
+      properties:
+        at: {type: string, format: date-time}
+        to_status:
+          type: string
+          enum: [new, in_progress, on_review, rejected, closed, escalated]
+      additionalProperties: false
+      type: object
+      required: [at, to_status]
+    Review:
+      properties:
+        review_id: {type: string, minLength: 1}
+        text: {type: string, minLength: 1}
+        published_at:
+          anyOf:
+          - {type: string, format: date}
+          - {type: string, format: date-time}
+        title:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        rating:
+          anyOf:
+          - {type: number}
+          - {type: 'null'}
+        url:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [review_id, text, published_at]
+    ReviewResult:
+      properties:
+        routing:
+          items: {$ref: '#/components/schemas/RoutingDecision'}
+          type: array
+        review_id: {type: string, minLength: 1}
+        pairs:
+          items: {$ref: '#/components/schemas/TopicPair'}
+          type: array
+        case_drafts:
+          items: {$ref: '#/components/schemas/CaseDraft'}
+          type: array
+      additionalProperties: false
+      type: object
+      required: [routing, review_id, pairs, case_drafts]
+    RouteEdit:
+      properties:
+        direction:
+          type: string
+          enum: [cards, mortgage, mobile_app, branches]
+        auto_create_case: {type: boolean}
+        reaction_hours: {type: integer, exclusiveMinimum: 0, default: 24}
+        expected: {$ref: '#/components/schemas/TopicRoute'}
+        owner_id: {type: string, minLength: 1, pattern: ^\S+$}
+      additionalProperties: false
+      type: object
+      required: [direction, auto_create_case, expected, owner_id]
+      description: Compare the original snapshot and update route and owner together.
+    RouteSettings:
+      properties:
+        direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+        auto_create_case: {type: boolean}
+        reaction_hours: {type: integer, exclusiveMinimum: 0, default: 24}
+      additionalProperties: false
+      type: object
+      required: [direction, auto_create_case]
+    RouteSnapshot:
+      properties:
+        direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+        auto_create_case: {type: boolean}
+        reaction_hours: {type: integer, exclusiveMinimum: 0}
+        allowed_direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+        topic_id: {type: string, minLength: 1}
+        name: {type: string}
+        owner_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [direction, auto_create_case, reaction_hours, allowed_direction, topic_id, name, owner_id]
+      description: Output always includes the resolved SLA and the allowed direction.
+    RoutingDecision:
+      properties:
+        topic_id: {type: string}
+        case_id:
+          anyOf:
+          - {type: string, format: uuid}
+          - {type: 'null'}
+        direction:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        unrouted_negative: {type: boolean}
+        reason: {type: string}
+      additionalProperties: false
+      type: object
+      required: [topic_id, case_id, direction, unrouted_negative, reason]
+    State:
+      type: string
+      enum: [received, queued, labeling, done, failed]
+    TopicPair:
+      properties:
+        topic_id: {type: string, minLength: 1}
+        sentiment:
+          type: string
+          enum: [positive, negative, neutral]
+      additionalProperties: false
+      type: object
+      required: [topic_id, sentiment]
+    TopicRoute:
+      properties:
+        direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+        auto_create_case: {type: boolean}
+        reaction_hours: {type: integer, exclusiveMinimum: 0, default: 24}
+        allowed_direction:
+          anyOf:
+          - type: string
+            enum: [cards, mortgage, mobile_app, branches]
+          - {type: 'null'}
+        topic_id: {type: string, minLength: 1}
+        name: {type: string}
+        owner_id:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+      additionalProperties: false
+      type: object
+      required: [direction, auto_create_case, topic_id, name, owner_id]
+    UnroutedNegative:
+      properties:
+        review_id: {type: string}
+        topic_id: {type: string}
+        reason: {type: string}
+      additionalProperties: false
+      type: object
+      required: [review_id, topic_id, reason]
   responses:
-    Unauthorized:
-      description: Не передан или просрочен токен
-    Forbidden:
-      description: Недостаточно прав
-    NotFound:
-      description: Объект не найден
-    Conflict:
-      description: Конфликт версий (оптимистическая блокировка)
+    Unauthorized: {description: Не передан или просрочен токен}
+    Forbidden: {description: Недостаточно прав}
+    NotFound: {description: Объект не найден}
+    Conflict: {description: Конфликт версий (оптимистическая блокировка)}
     UnprocessableEntity:
       description: Ошибка валидации
       content:
@@ -475,9 +1691,36 @@ components:
                 items:
                   type: object
                   properties:
-                    loc:  { type: array, items: { type: string } }
-                    msg:  { type: string }
-                    type: { type: string }
-
-security:
-  - bearerAuth: []
+                    loc:
+                      type: array
+                      items: {type: string}
+                    msg: {type: string}
+                    type: {type: string}
+    Backend401:
+      description: Unauthorized
+      headers:
+        WWW-Authenticate:
+          schema: {type: string, const: Bearer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorDetail'}
+    Backend403:
+      description: Forbidden
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorDetail'}
+    Backend422:
+      description: Unprocessable Entity
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/InvalidRequest'}
+    Backend404:
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorDetail'}
+      description: Not Found
+    Backend409:
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorDetail'}
+      description: Conflict

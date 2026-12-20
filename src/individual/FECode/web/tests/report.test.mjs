@@ -23,6 +23,15 @@ test('Report rejects first reaction before creation', () => {
 
 import { activity, caseBuckets, csv, processing } from '../src/report.ts'
 
+test('Overdue counts use open cases only, independent of answered-case SLA', () => {
+  const item = { ...start, first_reaction_at: null, due_at: '2026-12-17T22:30:00Z', closed_at: null }
+  const data = activity([item, { ...item, closed_at: start.closed_at }, { ...item, due_at: null }])
+  const { rows, total } = processing(data, '2026-12-17', '2026-12-18', Date.parse('2026-12-19T00:00Z'))
+  assert.equal(total.sla, null)
+  assert.equal(total.overdue, 1)
+  assert.equal(rows.find((row) => row.id === 'cards').overdue, 1)
+})
+
 test('Creation and closure cohorts are independent. Unanswered cases are not successful reactions', () => {
   const received = {
     ...start,

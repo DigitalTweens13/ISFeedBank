@@ -5,7 +5,7 @@ const fs = require("node:fs");
 async function run() {
   await verify();
   const browser = await chromium.launch({
-    executablePath:
+    executablePath: process.env.CHROME_BIN ||
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   const p = await browser.newPage({

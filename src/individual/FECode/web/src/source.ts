@@ -1,3 +1,4 @@
+import { checkedStatus, confirmedBatch } from './batch.ts'
 import { sessionFetch } from '../mobile/session.ts'
 import type { Case } from './report.ts'
 import { tones, validatePairs, dateKey, type Dataset, type Entry, type Pair } from './model.ts'
@@ -82,7 +83,14 @@ export async function request<T>(
   if (response.status === 409 && path.startsWith('routing/topics/'))
     throw Error('Маршрут уже изменён в другой сессии. Ваши изменения не сохранены.')
   if (!response.ok) throw Error('Ошибка API (' + response.status + '). Проверьте подключение и данные.')
-  return response.json()
+  const data = await response.json()
+  if (path === 'feedback/batches') {
+    if (response.status !== 202) throw Error('Сервер не подтвердил приём пакета.')
+    confirmedBatch(data, (body as ReviewBatch).reviews.length)
+  } else if (path.startsWith('review-batches/')) {
+    checkedStatus(decodeURIComponent(path.slice('review-batches/'.length)), data)
+  }
+  return data
 }
 export async function pages<T>(route: string, id: (row: T) => string, signal: AbortSignal) {
   const items: T[] = []

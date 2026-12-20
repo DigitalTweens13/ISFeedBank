@@ -28,7 +28,7 @@ python -m pip install -r review_annotation/requirements.txt -r review_topics/req
 
 Задайте обе переменные абсолютными путями к снимкам. Голова тональности v2 инициализируется из встроенного [seed](../../src/individual/MLCode/review_annotation/seed.json). [Каталог v1](../../src/individual/MLCode/review_topics/catalog_v1.json) поставляется в репозитории и задаёт центроиды, пороги и настройки эмбеддингов. Для локального USER2-base код сверяет SHA-256 файла `model.safetensors` с `weights_sha256` каталога. Для одиночного запуска отдельный CSV не требуется.
 
-## Состав передачи
+## Модули автономного запуска
 
 Минимальный набор для одиночного запуска включает следующие файлы. Пути ML указаны относительно `src/individual/MLCode`.
 
@@ -40,7 +40,7 @@ python -m pip install -r review_annotation/requirements.txt -r review_topics/req
 | REST и проверка стыка | `src/individual/BECode/review_api/`, `src/individual/BECode/requirements.txt`, `src/individual/BECode/examples/`, `verification/integration.py` |
 | Пакетный запуск и проверка формул | `verification/{__init__,__main__,inference,metrics,test_metrics}.py`, `review_annotation/{acceptance,split}.py` и `review_annotation/split_ids.json` |
 
-Быстрый сквозной сценарий использует строки «Фрагменты и тональность», «Темы и жалобы», «Назначение кластера» и «REST и проверка стыка». Модульные тесты из комплекта передачи запускаются командой `python -m unittest discover` из `src/individual/MLCode`. Тесты архивных кандидатов хранятся вместе с исследовательским кодом. История и команды воспроизведения собраны в [дневнике](experiments.md).
+Быстрый сквозной сценарий использует строки «Фрагменты и тональность», «Темы и жалобы», «Назначение кластера» и «REST и проверка стыка». Тесты формул запускаются командой `python -m unittest verification.test_metrics -v` из `src/individual/MLCode`. Тесты архивных кандидатов хранятся вместе с исследовательским кодом. История и команды воспроизведения собраны в [дневнике](experiments.md).
 
 ## Один обезличенный отзыв
 
@@ -77,7 +77,7 @@ PY
 
 ## Контракт и порядок обмена
 
-Пути в этом разделе относительны к `/api/v1`. Источник действующего локального контракта — [Pydantic-модели review_api](../../src/individual/BECode/review_api/contracts.py) и OpenAPI запущенного сервиса на `GET /openapi.json`. [Общий пакет контрактов](../packages/contracts/README.md) описывает также интерфейс продукта и очередь `reviews.labeling`. Состояния общего [OpenAPI](../packages/contracts/openapi/api.v1.yaml) и [событие брокера](../packages/contracts/events/reviews.labeling.v1.json) относятся к общесистемному сценарию. Для локального REST используйте последовательность ниже.
+Пути в этом разделе относительны к `/api/v1`. Источник контракта ранней REST-версии — [Pydantic-модели review_api](../../src/individual/BECode/review_api/contracts.py) и OpenAPI запущенного сервиса на `GET /openapi.json`. [Общий пакет контрактов](../packages/contracts/README.md) описывает также интерфейс продукта и очередь `reviews.labeling`. Состояния общего [OpenAPI](../packages/contracts/openapi/api.v1.yaml) и [событие брокера](../packages/contracts/events/reviews.labeling.v1.json) относятся к общесистемному сценарию. Для локального REST используйте последовательность ниже.
 
 1. `POST /reviews` принимает непустые строки `review_id`, `text`, дату или время ISO 8601 в `published_at` и необязательные `title` (строка), `rating` (число), `url` (строка). Необязательные поля допускают `null`. HTTP 202 возвращает задание `queued`, где `job_id` равен `review_id`. Повтор возвращает сохранённое задание. [Пример входа](../../src/individual/BECode/examples/review.json)
 2. Обработчик опрашивает `GET /jobs?status=queued`, получает исходный текст через `GET /jobs/{id}/review` и передаёт результат `annotate` в `PUT /jobs/{id}/fragments`. Тело — массив объектов с `review_id`, глобально уникальным строковым `fragment_id`, целыми `start` и `end`, `text` и `sentiment`. Смещения с нуля в кодовых точках Unicode по правилу `[start, end)`. Для каждого фрагмента должно выполняться `0 <= start < end <= len(text)` относительно исходного отзыва и `fragment.text == review.text[start:end]`. API переводит задание в `awaiting_topics`. [Пример фрагментов](../../src/individual/BECode/examples/fragments.json)

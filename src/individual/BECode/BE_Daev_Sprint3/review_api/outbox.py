@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Literal
 from .contracts import Review
 from .privacy import ProtectedText
@@ -15,6 +15,13 @@ class LabelingInput(BaseModel):
     rating: int = Field(ge=1, le=5, strict=True)
     published_at: datetime
     batch_id: UUID | None = None
+
+    @field_validator("text")
+    @classmethod
+    def reject_nul(cls, value):
+        if "\x00" in value:
+            raise ValueError("invalid review text")
+        return value
 
     def event(self):
         if self.published_at.utcoffset() is None:
