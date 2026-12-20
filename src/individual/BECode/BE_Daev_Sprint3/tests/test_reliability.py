@@ -81,7 +81,7 @@ def test_unknown_dlq_entry_does_not_hide_the_next_failure(desk):
     store, client, _, _, _ = desk
     task = dict(review_id=str(uuid4()), source='api_batch', rating=1,
                 text='Тест', published_at='2026-12-19T13:00:00+03:00')
-    assert client.post('/api/v1/labeling-tasks', json=task).status_code == 202
+    assert client.post('/api/v1/labeling-tasks',headers=session_headers(client,'cx_analyst'), json=task).status_code == 202
     queue = iter([(SimpleNamespace(delivery_tag=1), None, b'{}'),
                   (SimpleNamespace(delivery_tag=2), None, json.dumps(task)), (None, None, None)])
     result = []

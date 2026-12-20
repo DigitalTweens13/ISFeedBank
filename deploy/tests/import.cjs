@@ -13,15 +13,19 @@ const fs = require("node:fs");
     reducedMotion: "reduce",
   });
   p.setDefaultTimeout(7500);
+  const { prepareBatch } = await import("../../src/individual/FECode/web/src/batch.ts");
   let tasks = [];
   const errors = [];
   p.on("response", (r) => {
-    if (r.url() === origin + "/api/v1/labeling-tasks") {
+    if (r.url() === origin + "/api/v1/feedback/batches") {
       tasks.push(
-        r.json().then((body) => {
+        r.json().then(async (body) => {
           assert.equal(r.status(), 202);
-          assert.equal(body.review_id, r.request().postDataJSON().review_id);
-          return body.review_id;
+          const upload = r.request().postDataJSON();
+          assert.equal(body.accepted, upload.reviews.length);
+          assert.equal(body.rejected, 0);
+          const { entries } = await prepareBatch(upload, false);
+          return { batch: body.batch_id, ids: entries.map((entry) => entry.id) };
         }),
       );
     }
@@ -45,7 +49,11 @@ const fs = require("node:fs");
       await p
         .getByText(new RegExp("Готово " + count + " из " + count + "$"))
         .waitFor({ timeout: 110000 });
-      const ids = await Promise.all(tasks);
+      assert.equal(tasks.length, 1);
+      const [{ batch, ids }] = await Promise.all(tasks);
+      await p.getByText(/Обработка завершена/).waitFor({ timeout: 10000 });
+      const status = await get("review-batches/" + batch);
+      assert.deepEqual(status, { batch_id: batch, state: "done", progress: 100 });
       assert.equal(new Set(ids).size, count);
       return ids;
     }
@@ -95,7 +103,7 @@ const fs = require("node:fs");
     assert.equal(tickets.filter((c) => c.review_id === result[5].id).length, 0);
     assert.equal(tickets.filter((c) => c.review_id === result[0].id).length, 2);
     assert.equal(result[2].pairs[0].sentiment, "negative");
-    const fragments = await get("jobs/" + result[2].id + "/fragments");
+    const { fragments } = await get("panel/evidence/" + result[2].id);
     assert.deepEqual(fragments.map((f) => f.sentiment).sort(), [
       "negative",
       "positive",

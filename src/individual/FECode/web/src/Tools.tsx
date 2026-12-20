@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { prepareBatch, reuseAcceptedIds, stageLabels, batchStage } from './batch.ts'
+import { prepareBatch, stageLabels, batchStage } from './batch.ts'
 import { latest, maxPeriodDays, duration, type Entry } from './model.ts'
-import { live, submit, ReviewConflict } from './source.ts'
+import { live, submitBatch, readBatchStatus, ReviewConflict } from './source.ts'
 import { Icon, href, rangeLabel } from './ui.tsx'
 
 // The analyst session owns the queue so switching between sections never aborts it.
@@ -13,14 +13,37 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
   const [fileName, nameFile] = useState(''),
     [drag, dragging] = useState(false)
   const [problems, issues] = useState<string[]>([])
-  const [conflict, setConflict] = useState(false)
+  const [conflict, setConflict] = useState<number | null>(null)
+  const [batchId, setBatchId] = useState('')
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof readBatchStatus>>>()
+  const [statusError, setStatusError] = useState('')
+  const [revision, retry] = useState(0)
+  useEffect(() => {
+    if (!batchId) return
+    const c = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const next = await readBatchStatus(batchId, c.signal)
+        if (c.signal.aborted) return
+        setStatus(next)
+        setStatusError('')
+        if (next.state !== 'done' && (next.state !== 'failed' || (next.progress ?? 100) < 100))
+          timer = setTimeout(poll, 2500)
+      } catch {
+        if (!c.signal.aborted) setStatusError('Статус пакета недоступен. Обновите статус ещё раз.')
+      }
+    }
+    void poll()
+    return () => {
+      c.abort()
+      clearTimeout(timer)
+    }
+  }, [batchId, revision])
   const [skipped, setSkipped] = useState<number[]>([])
   const [confirmed, record] = useState(0)
   const [generated, generatedCount] = useState(0)
   const [attempted, attempt] = useState(false)
-  const recovery = useRef<Entry[]>([])
-  // A corrected file has its own digest. Reopening it in this session must reuse the same IDs.
-  const correctedIds = useRef(new Map<string, Pick<Entry, 'id' | 'externalId'>>())
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
   function checkExample() {
@@ -43,9 +66,10 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
       !window.confirm('В пакете остались неподтверждённые записи. Заменить пакет?')
     )
       return
-    if (!file) recovery.current = []
-    else if (conflict) recovery.current = rows.slice(0, confirmed)
-    setConflict(false)
+    setConflict(null)
+    setStatus(undefined)
+    setStatusError('')
+    setBatchId('')
     setSkipped([])
     record(0)
     generatedCount(0)
@@ -61,20 +85,7 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
       const result = await prepareBatch(JSON.parse(await file.text()), !live)
       generatedCount(result.generated)
       issues(result.errors)
-      const prepared =
-        live && recovery.current.length
-          ? reuseAcceptedIds(result.entries, recovery.current)
-          : result.entries
-      setRows(
-        prepared.map((row, i) => {
-          if (!live || !row.automatic) return row
-          const original = result.entries[i].id
-          if (row.id !== original)
-            correctedIds.current.set(original, { id: row.id, externalId: row.externalId })
-          const known = correctedIds.current.get(original)
-          return known ? { ...row, ...known } : row
-        }),
-      )
+      setRows(result.entries)
       setMessage('Прошли проверку — ' + result.entries.length + ' · Отклонено — ' + result.errors.length)
     } catch (e) {
       setError(
@@ -85,12 +96,12 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
     }
   }
   async function save(skipConflict = false) {
-    if (busy || confirmed >= rows.length || skipConflict !== conflict) return
-    const batch = skipConflict ? rows.filter((_, index) => index !== confirmed) : rows
-    if (skipConflict) {
-      setSkipped((old) => [...old, rows[confirmed].line ?? confirmed + 1])
+    if (busy || confirmed >= rows.length || skipConflict !== (conflict !== null)) return
+    const batch = skipConflict ? rows.filter((_, index) => index !== conflict) : rows
+    if (skipConflict && conflict !== null) {
+      setSkipped((old) => [...old, rows[conflict].line ?? conflict + 1])
       setRows(batch)
-      setConflict(false)
+      setConflict(null)
     }
     attempt(true)
     if (!live) {
@@ -102,15 +113,15 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
     abort.current = c
     setBusy(true)
     setError('')
-    let accepted = confirmed
+    const accepted = batch.length
     try {
-      while (accepted < batch.length) {
-        await submit(batch[accepted], c.signal)
-        accepted++
+      if (accepted) {
+        const id = await submitBatch(batch, c.signal)
+        if (c.signal.aborted) return
+        setBatchId(id)
         record(accepted)
-        setMessage('Подтверждено ' + accepted + ' из ' + batch.length)
+        refresh()
       }
-      recovery.current = []
       setMessage(
         accepted
           ? 'Подтверждено записей — ' + accepted + '. Статус разметки показан ниже.'
@@ -118,17 +129,17 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
       )
     } catch (e) {
       if (!c.signal.aborted) {
-        setConflict(e instanceof ReviewConflict)
+        const index = e instanceof ReviewConflict ? e.index : null
+        setConflict(index)
         const reason =
           e instanceof TypeError
             ? 'Не получили ответ сервера. Проверьте соединение и продолжите загрузку.'
             : (e as Error).message
-        setError('Не подтверждена запись ' + (batch[accepted]?.line ?? accepted + 1) + '. ' + reason)
+        setError(index === null ? reason : 'Запись ' + (batch[index]?.line ?? index + 1) + '. ' + reason)
       }
     } finally {
       if (!c.signal.aborted) {
         setBusy(false)
-        if (accepted > confirmed) refresh()
       }
     }
   }
@@ -144,6 +155,10 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
   }, [interrupted])
   return {
     rows,
+    batchId,
+    status,
+    statusError,
+    retry,
     confirmed,
     conflict,
     skipped,
@@ -173,6 +188,10 @@ export function Upload({
 }) {
   const {
     rows,
+    batchId,
+    status,
+    statusError,
+    retry,
     confirmed,
     conflict,
     skipped,
@@ -196,7 +215,7 @@ export function Upload({
   const period = latest(batch)
   const first = batch.reduce((s, r) => (r.date < s ? r.date : s), period.to)
   if (duration(first, period.to) <= maxPeriodDays) period.from = first
-  const stage = batchStage(batch, rows.length)
+  const stage = live ? (status?.state ?? 'received') : batchStage(batch, rows.length)
   return (
     <>
       <h1>Загрузка отзывов</h1>
@@ -311,12 +330,10 @@ export function Upload({
             Пропущенные строки файла — {skipped.join(', ')}.
           </p>
         )}
-        {conflict && (
+        {conflict !== null && (
           <>
             <p className="note">
-              Замените файл или пропустите конфликтующую строку. Уже принятые отзывы останутся в системе.
-              {generated > 0 &&
-                ' При исправлении оставьте принятые строки без external_id на прежних местах и не меняйте их содержимое.'}
+              Замените файл или пропустите конфликтующую строку и отправьте остальные записи.
             </p>
             <div className="actionRow">
               <button
@@ -333,13 +350,13 @@ export function Upload({
                 disabled={busy}
                 onClick={() => void save(true)}
               >
-                Пропустить строку {rows[confirmed]?.line}
-                {confirmed + 1 < rows.length ? ' и продолжить' : ''}
+                Пропустить строку {rows[conflict]?.line}
+                {rows.length > 1 ? ' и продолжить' : ''}
               </button>
             </div>
           </>
         )}
-        {!conflict && rows.length > confirmed && (
+        {conflict === null && rows.length > confirmed && (
           <button className="primary" disabled={busy} onClick={() => void save()}>
             {busy
               ? 'Передаём…'
@@ -356,16 +373,29 @@ export function Upload({
           <div className="row heading">
             <h2>Текущая загрузка</h2>
             {live && (
-              <button className="link" onClick={refresh}>
+              <button
+                className="link"
+                onClick={() => {
+                  retry((n) => n + 1)
+                  refresh()
+                }}
+              >
                 Обновить статус <Icon id="reload" />
               </button>
             )}
           </div>
+          {batchId && (
+            <p className="note">
+              Пакет {batchId}
+              {status?.progress !== undefined && ' · Обработано ' + status.progress + '%'}
+            </p>
+          )}
+          {statusError && <p role="alert">{statusError}</p>}
           <p className="info" role="status">
             {interrupted ? 'Подтверждено ' + confirmed + ' из ' + rows.length : stageLabels[stage]} ·
             Готово {batch.filter((r) => r.status === 'completed').length} из {rows.length}
           </p>
-          {live && stage === 'done' && (
+          {live && stage === 'done' && batch.length === rows.length && (
             <div className="batchNext">
               <strong>{rangeLabel(period)}</strong>
               <a className="link" href={href('overview', period)}>

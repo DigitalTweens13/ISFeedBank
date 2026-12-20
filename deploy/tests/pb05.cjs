@@ -93,6 +93,16 @@ const fs = require("node:fs");
         fullPage: true,
       });
     }
+    await p.evaluate(() => (location.hash = "overview?from=2026-12-09&to=2026-12-10"));
+    const link = p.locator('a[download="reviews-2026-12-09-2026-12-10.csv"]');
+    await link.waitFor();
+    await p.waitForFunction(() => {
+      const href = document.querySelector("a[download]")?.href;
+      return href && decodeURIComponent(href).includes("Оценки по темам;;2;0;1");
+    });
+    const csv = decodeURIComponent(await link.getAttribute("href"));
+    assert.match(csv, /Всего уникальных отзывов;2;;;\r\nОценки по темам;;2;0;1$/);
+    console.log("CSV W03 · 2 уникальных отзыва, 3 оценки");
     fs.writeFileSync(
       artifact("PB05.json"),
       JSON.stringify({ data, log }, null, 2),

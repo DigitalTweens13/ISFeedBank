@@ -1,15 +1,12 @@
 import { sessionFetch } from '../mobile/session.ts'
 import type { Case } from './report.ts'
-import {
-  tones,
-  validatePairs,
-  dateKey,
-  type Dataset,
-  type Entry,
-  type Status,
-  type Pair,
-} from './model.ts'
+import { tones, validatePairs, dateKey, type Dataset, type Entry, type Pair } from './model.ts'
 import type { Assignment, Fragment } from '../W05/topics.ts'
+import type {
+  ReviewBatch,
+  BatchReport,
+  BatchStatusDto,
+} from '../../../../../docs/packages/contracts/typescript/src/api'
 import week from './week.json'
 
 export const live = location.protocol !== 'file:' && document.documentElement.dataset.source === 'api'
@@ -52,12 +49,13 @@ export function sample(): Dataset {
   )
   return { names: topicNames, entries }
 }
-interface Job {
-  job_id: string
-  review_id: string
-  status: Status
+export class ReviewConflict extends Error {
+  index: number
+  constructor(index: number) {
+    super('В источнике уже есть отзыв с этим external_id и другими данными. Пакет не сохранён.')
+    this.index = index
+  }
 }
-export class ReviewConflict extends Error {}
 export async function request<T>(
   path: string,
   signal: AbortSignal,
@@ -73,16 +71,19 @@ export async function request<T>(
       body: JSON.stringify(body),
     }),
   })
-  if (response.status === 409 && path === 'labeling-tasks')
-    throw new ReviewConflict(
-      'В источнике уже есть отзыв с этим external_id и другими данными. Исходная запись сохранена.',
-    )
+  if (path === 'feedback/batches' && response.status === 422) {
+    const { detail } = await response.json()
+    const issue = Array.isArray(detail) && detail[0]
+    const index = Number(issue?.loc?.[2])
+    if (issue?.type === 'review_conflict' && Number.isInteger(index)) throw new ReviewConflict(index)
+    throw Error('Проверьте данные пакета. Сервер отклонил загрузку.')
+  }
+  if (response.status === 413) throw Error('Разделите файл на пакеты до 8 МБ.')
   if (response.status === 409 && path.startsWith('routing/topics/'))
     throw Error('Маршрут уже изменён в другой сессии. Ваши изменения не сохранены.')
   if (!response.ok) throw Error('Ошибка API (' + response.status + '). Проверьте подключение и данные.')
   return response.json()
 }
-const jobPath = (id: string) => 'jobs/' + encodeURIComponent(id) + '/'
 export async function pages<T>(route: string, id: (row: T) => string, signal: AbortSignal) {
   const items: T[] = []
   let last = ''
@@ -103,7 +104,7 @@ export async function pages<T>(route: string, id: (row: T) => string, signal: Ab
 export async function fetchCases(signal: AbortSignal) {
   return pages<Case>('cases', (c) => c.case_id, signal)
 }
-export type Snapshot = Dataset & { unavailable?: Job[]; readAt?: number }
+export type Snapshot = Dataset & { unavailable?: Pick<Entry, 'id' | 'status'>[]; readAt?: number }
 export async function fetchDataset(signal: AbortSignal, _retry?: Snapshot): Promise<Snapshot> {
   const [topics, rows] = await Promise.all([
     request<{ topic_id: string; name: string }[]>('routing/topics', signal),
@@ -120,24 +121,30 @@ export async function fetchDataset(signal: AbortSignal, _retry?: Snapshot): Prom
   })
   return { names: new Map(topics.map((t) => [t.topic_id, t.name])), entries, readAt: Date.now() }
 }
-export async function submit(entry: Entry, signal: AbortSignal) {
-  const job = await request<Job>('labeling-tasks', signal, {
-    review_id: entry.id,
-    text: entry.text,
-    source: entry.source,
-    published_at: entry.publishedAt,
-    rating: entry.rating,
-  })
-  if (job.review_id !== entry.id || job.job_id !== entry.id)
-    throw Error('API вернул другой идентификатор.')
+export async function submitBatch(entries: Entry[], signal: AbortSignal) {
+  const body: ReviewBatch = {
+    reviews: entries.map(({ externalId, text, source, publishedAt, rating }) => {
+      if (!publishedAt || !externalId || !rating) throw Error('Проверьте данные отзыва.')
+      return { external_id: externalId, text, source, published_at: publishedAt, rating }
+    }),
+  }
+  const result = await request<BatchReport>('feedback/batches', signal, body)
+  if (!result.batch_id || result.accepted !== entries.length || result.rejected !== 0)
+    throw Error('Сервер не подтвердил приём всего пакета.')
+  return result.batch_id
 }
-export async function evidence(id: string, signal: AbortSignal) {
-  const path = jobPath(id)
-  const [fragments, assignments] = await Promise.all([
-    request<Fragment[]>(path + 'fragments', signal),
-    request<Assignment[]>(path + 'assignments', signal),
-  ])
-  return { fragments, assignments }
+
+export async function readBatchStatus(id: string, signal: AbortSignal) {
+  const status = await request<BatchStatusDto>('review-batches/' + encodeURIComponent(id), signal)
+  if (status.batch_id !== id) throw Error('Ответ относится к другой загрузке.')
+  return status
+}
+
+export function evidence(id: string, signal: AbortSignal) {
+  return request<{ fragments: Fragment[]; assignments: Assignment[] }>(
+    'panel/evidence/' + encodeURIComponent(id),
+    signal,
+  )
 }
 export function nameOf(names: Map<string, string>, id: string) {
   return names.get(id) ?? 'Тема ' + id

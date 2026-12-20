@@ -3,6 +3,7 @@ from threading import Event
 from case_processing.memory import RecordingNotifyPort
 from consume_cases import consume_one
 from review_api.outbox import dispatch
+from review_api.batch_progress import update_for_review
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
 from message_broker.rabbitmq import build_rabbit_broker
 import json
@@ -77,8 +78,10 @@ def drain_failures(channel,store,resumed=None):
                     original=db.execute('SELECT payload FROM labeling_outbox WHERE review_id=?',(key,)).fetchone()
                     if not original or json.loads(original[0])!=event:
                         raise ValueError('Unknown task')
-                    db.execute("""UPDATE reviews SET status='failed',error='Разметка не выполнена'
+                    updated = db.execute("""UPDATE reviews SET status='failed',error='Разметка не выполнена'
                                   WHERE review_id=? AND status IN ('queued','awaiting_topics')""",(key,))
+                    if updated.rowcount:
+                        update_for_review(db, key)
                     # Bound retries for permanently invalid events. The unsent event
                     # remains durable for the next startup even after a second DLQ.
                     if key not in resumed:

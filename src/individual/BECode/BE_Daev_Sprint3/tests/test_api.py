@@ -246,11 +246,12 @@ def complete(c, items, *, rest=False):
     key = str(uuid4())
     text = ". ".join(q for _, q in items)
     task = dict(review_id=key, text=text, rating=5, published_at="2026-12-19T13:00:00+03:00")
+    headers = session_headers(c, "cx_analyst")
     if rest:
-        assert c.post("/api/v1/reviews", json=task).status_code == 202
+        assert c.post("/api/v1/reviews", json=task, headers=headers).status_code == 202
     else:
         task["source"] = "api_batch"
-        assert c.post("/api/v1/labeling-tasks", json=task).status_code == 202
+        assert c.post("/api/v1/labeling-tasks", json=task, headers=headers).status_code == 202
     url = "/api/v1/jobs/" + key
     fragments, assignments = [], []
     start = 0

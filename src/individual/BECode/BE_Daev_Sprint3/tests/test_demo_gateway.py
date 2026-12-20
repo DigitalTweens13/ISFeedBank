@@ -33,3 +33,30 @@ def test_demo_access():
         assert c.put('/api/v1/jobs/'+('a'*36)+'/failure',json={}).status_code==404
         assert c.post('/api/v1/labeling-tasks',content=b'x'*140000).status_code==413
         assert len(calls)==4
+
+
+def test_batch_gateway_only_exposes_interactive_paths():
+    origin = 'https://demo.example.test'
+    password = secrets.token_urlsafe(24)
+    calls = []
+
+    def endpoint(request):
+        calls.append(request)
+        return httpx.Response(200, json={})
+
+    with TestClient(gateway(password, origin, httpx.MockTransport(endpoint)), base_url=origin) as c:
+        path = '/api/v1/feedback/batches'
+        key = 'b1388bba-5611-4213-a910-82c4780c9d28'
+        c.headers.update({'Origin': origin})
+        assert c.post(path, json={}).status_code == 401
+        assert c.post('/enter', data={'password': password}, follow_redirects=False).status_code == 303
+        c.headers.update({'Authorization': 'Bearer example'})
+        assert c.post(path, json={'example': 'x' * 140000}).is_success
+        assert c.get('/api/v1/review-batches/' + key).is_success
+        assert c.get('/api/v1/panel/evidence/' + key).is_success
+        assert c.post('/api/v1/labeling-tasks', json={}).status_code == 404
+        assert c.post('/api/v1/reviews', json={}).status_code == 404
+        assert c.get('/api/v1/jobs/' + key + '/fragments').status_code == 404
+        assert c.post(path, json={'example': 'x' * (8 * 1024 * 1024)}).status_code == 413
+        assert len(calls) == 3
+        assert all(r.headers['authorization'] == 'Bearer example' for r in calls)

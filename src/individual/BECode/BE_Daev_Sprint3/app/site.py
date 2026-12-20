@@ -1,5 +1,6 @@
 """Mount the built analyst panel on an isolated local instance of BE_Daev_Sprint3."""
 from app.assets import WEB_DIST
+from app.batches import router as batches
 from fastapi import HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
@@ -31,7 +32,14 @@ class PanelReview(BaseModel):
 
 
 def panel(store):
-    app = create_app(store)
+    app = create_app(store, interactive=True)
+    app.include_router(batches)
+
+    @app.get('/api/v1/panel/evidence/{job_id}')
+    def evidence(job_id: str, actor: Actor):
+        actor.require("cx_analyst")
+        return {"fragments": store.get_fragments(job_id), "assignments": store.get_assignments(job_id)}
+
     root = WEB_DIST
 
     @app.get('/',include_in_schema=False)

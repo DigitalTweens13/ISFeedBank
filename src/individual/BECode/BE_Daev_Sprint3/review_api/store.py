@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from . import routing
+from .batch_progress import update_for_review
 from .privacy import mask_contacts
 from .contracts import RouteEdit, CaseDetail, CaseSummary, RoutingDecision, UnroutedNegative
 
@@ -33,6 +34,18 @@ class Store:
                     error TEXT,
                     annotated INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS review_batch (
+                    batch_id TEXT PRIMARY KEY, state TEXT NOT NULL, received_at TEXT NOT NULL,
+                    accepted_count INTEGER NOT NULL, rejected_count INTEGER NOT NULL DEFAULT 0,
+                    progress INTEGER NOT NULL, markup_queued INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS review_batch_item (
+                    batch_id TEXT NOT NULL REFERENCES review_batch(batch_id),
+                    position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 1000),
+                    review_id TEXT NOT NULL REFERENCES reviews(review_id),
+                    PRIMARY KEY(batch_id, position), UNIQUE(batch_id, review_id)
+                );
+                CREATE INDEX IF NOT EXISTS panel_batch_by_review ON review_batch_item(review_id);
                 CREATE TABLE IF NOT EXISTS labeling_outbox (review_id TEXT PRIMARY KEY REFERENCES reviews(review_id), payload TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS case_outbox (
                     case_id TEXT PRIMARY KEY,
@@ -271,6 +284,7 @@ class Store:
                 raise Conflict("fragment_id belongs to another review") from exc
             db.execute("UPDATE reviews SET annotated = 1, status = 'awaiting_topics' WHERE review_id = ?",
                        (job_id,))
+            update_for_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     def get_assignments(self, job_id):
@@ -310,6 +324,7 @@ class Store:
             routing.register(db, job_id)
             db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
             self.stage_case_events(db, job_id)
+            update_for_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     @staticmethod
@@ -348,6 +363,7 @@ class Store:
             if row["status"] not in ("queued", "awaiting_topics"):
                 raise Conflict("Job has already finished")
             db.execute("UPDATE reviews SET status = 'failed', error = ? WHERE review_id = ?", (error, job_id))
+            update_for_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     def analytics(self, start: date, end: date, topic_id: str | None) -> Analytics:
