@@ -1,197 +1,107 @@
-"""Регенерация пакета packages/contracts/pydantic из исходных контрактов.
-
-Запуск из корня репозитория:
-    C:\\UniFold\\ISIT\\Curse4\\gitstart> python -m scripts.generate_contracts
-
-Ожидаемое дерево:
-    gitstart/
-    ├── scripts/
-    │   ├── __init__.py
-    │   └── generate_contracts.py     ← этот файл
-    └── docs/
-        └── packages/
-            └── contracts/
-                ├── openapi/api.v1.yaml
-                ├── events/*.json
-                └── pydantic/*.py
-
-Скрипт использует установленный datamodel-code-generator (модуль
-datamodel_code_generator) и не требует отдельного ярлыка в PATH.
-"""
-
-from __future__ import annotations
-
+"""Generate DTOs and BE's OpenAPI copy from published v1 sources, without importing BE."""
+import argparse
+import json
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
 
-# ─── настройки ────────────────────────────────────────────────────────
-
-SCRIPT_DIR = Path(__file__).resolve().parent          # gitstart/scripts
-BASE_DIR = SCRIPT_DIR.parent                          # gitstart
-DOCS_DIR = BASE_DIR / "docs"                          # gitstart/docs
-CONTRACTS = DOCS_DIR / "packages" / "contracts"       # gitstart/docs/packages/contracts
-PYDANTIC_DIR = CONTRACTS / "pydantic"
-
-TARGET_PYTHON = "3.11"
-
-JOBS = [
-    {
-        "name": "events (reviews.labeling)",
-        "input": CONTRACTS / "events" / "reviews.labeling.v1.json",
-        "input_type": "jsonschema",
-        "output": PYDANTIC_DIR / "_events_labeling_tmp.py",
-        "class_name": "ReviewsLabelingTaskV1",
-        "extra": [],
-    },
-    {
-        "name": "events (cases)",
-        "input": CONTRACTS / "events" / "cases.events.v1.json",
-        "input_type": "jsonschema",
-        "output": PYDANTIC_DIR / "_events_cases_tmp.py",
-        "class_name": "CasesEventV1",
-        "extra": [],
-    },
-    {
-        "name": "api (OpenAPI)",
-        "input": CONTRACTS / "openapi" / "api.v1.yaml",
-        "input_type": "openapi",
-        "output": PYDANTIC_DIR / "api.py",
-        "class_name": None,
-        "extra": ["--openapi-scopes", "schemas"],
-    },
-]
-
-# ─── утилиты ──────────────────────────────────────────────────────────
-
-def check_generator() -> None:
-    """Проверить, что datamodel-code-generator установлен."""
-    try:
-        subprocess.run(
-            [sys.executable, "-m", "datamodel_code_generator", "--version"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        print(
-            "ОШИБКА: datamodel-code-generator не установлен.\n"
-            'Установите: python -m pip install "datamodel-code-generator[http]"\n'
-            f"Детали: {exc}",
-            file=sys.stderr,
-        )
-        raise SystemExit(1)
+import yaml
 
 
-def run_generator(job: dict) -> None:
-    cmd = [
-        sys.executable, "-m", "datamodel_code_generator",
-        "--input", str(job["input"]),
-        "--input-file-type", job["input_type"],
-        "--output", str(job["output"]),
-        "--output-model-type", "pydantic_v2.BaseModel",
-        "--target-python-version", TARGET_PYTHON,
-    ]
-    if job["class_name"]:
-        cmd += ["--class-name", job["class_name"]]
-    cmd += job["extra"]
-
-    print(f"→ {job['name']}")
-    try:
-        subprocess.run(cmd, check=True, cwd=BASE_DIR)
-    except subprocess.CalledProcessError as exc:
-        print(f"ОШИБКА при генерации '{job['name']}': код {exc.returncode}", file=sys.stderr)
-        raise SystemExit(1)
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "docs/packages/contracts"
+OPENAPI = PACKAGE / "openapi/api.v1.yaml"
+BE = ROOT / "src/individual/BECode/BE_Daev_Sprint3"
 
 
-def merge_events() -> None:
-    """Склеить два временных файла событий в один events.py."""
-    labeling = PYDANTIC_DIR / "_events_labeling_tmp.py"
-    cases = PYDANTIC_DIR / "_events_cases_tmp.py"
-    target = PYDANTIC_DIR / "events.py"
-
-    header = '''"""Сгенерированные модели событий брокера.
-
-Источники:
-- packages/contracts/events/reviews.labeling.v1.json
-- packages/contracts/events/cases.events.v1.json
-
-Регенерация: python -m scripts.generate_contracts
-"""
-from __future__ import annotations
-
-from enum import StrEnum
-from uuid import UUID
-
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, conint, constr
+def python_models(schemas):
+    # One schema scope per module preserves the public API without splicing imports.
+    document = {"openapi": "3.1.0", "info": {"title": "DTO", "version": "1.0.0"},
+                "paths": {}, "components": {"schemas": schemas}}
+    return subprocess.check_output([
+        sys.executable, "-m", "datamodel_code_generator", "--input-file-type", "openapi",
+        "--output-model-type", "pydantic_v2.BaseModel", "--target-python-version", "3.11",
+        "--disable-timestamp", "--formatters", "builtin", "--strict-types", "int", "--strict-nullable",
+    ], input=json.dumps(document).encode())
 
 
-'''
-
-    def strip_header(text: str) -> str:
-        lines = text.splitlines()
-        idx = next(i for i, line in enumerate(lines) if line.startswith("class "))
-        return "\n".join(lines[idx:]).strip() + "\n"
-
-    body_labeling = strip_header(labeling.read_text(encoding="utf-8"))
-    body_cases = strip_header(cases.read_text(encoding="utf-8"))
-
-    merged = (
-        header
-        + "# ─── reviews.labeling.v1 ────────────────────────────────────────────\n\n"
-        + body_labeling
-        + "\n\n"
-        + "# ─── cases.events.v1 ────────────────────────────────────────────────\n\n"
-        + body_cases
-    )
-    target.write_text(merged, encoding="utf-8")
-    labeling.unlink()
-    cases.unlink()
-    print(f"→ объединено в {target.relative_to(BASE_DIR)}")
-
-
-def fix_period_alias() -> None:
-    api_py = (PYDANTIC_DIR / "api.py").read_text(encoding="utf-8")
-    if "alias='from'" not in api_py and 'alias="from"' not in api_py:
-        print(
-            "ПРЕДУПРЕЖДЕНИЕ: в api.py не найден alias='from' для поля Period.",
-            file=sys.stderr,
-        )
+def ts_type(schema, indent=""):
+    """Translate the finite set of schema shapes used in v1. Runtime constraints stay in JSON Schema."""
+    if "$ref" in schema:
+        return schema["$ref"].split("/")[-1]
+    if "const" in schema:
+        return json.dumps(schema["const"])
+    if "enum" in schema:
+        return " | ".join(map(json.dumps, schema["enum"]))
+    for key, separator in (("anyOf", " | "), ("allOf", " & ")):
+        if key in schema:
+            return separator.join(dict.fromkeys(ts_type(item, indent) for item in schema[key]))
+    kind = schema["type"]
+    if kind == "array":
+        return f"Array<{ts_type(schema['items'], indent)}>"
+    if kind == "object":
+        if schema.get("additionalProperties") is True and "properties" not in schema:
+            return "Record<string, unknown>"
+        fields = []
+        for field, child in schema["properties"].items():
+            optional = "" if field in schema.get("required", []) else "?"
+            fields.append(f"{indent}  {field}{optional}: " + ts_type(child, indent + "  "))
+        return "{\n" + "\n".join(fields) + "\n" + indent + "}"
+    return {"integer": "number", "number": "number", "boolean": "boolean",
+            "null": "null", "string": "string"}[kind]
 
 
-# ─── основной сценарий ────────────────────────────────────────────────
+def ts_models(schemas, aliases):
+    lines = ["// Generated by python -m scripts.generate_contracts"]
+    lines.extend(f"export type {name} = {ts_type(schema)}" for name, schema in schemas.items())
+    # Public aliases consumed by earlier versions of @isfeedbank/contracts.
+    lines.extend(f"export type {alias} = {source}" for alias, source in aliases.items())
+    return ("\n\n".join(lines) + "\n").encode()
 
-def main() -> int:
-    api_yaml = CONTRACTS / "openapi" / "api.v1.yaml"
-    if not api_yaml.exists():
-        print(
-            "ОШИБКА: не найден файл контракта.\n"
-            f"  Ожидался: {api_yaml}\n"
-            f"  BASE_DIR = {BASE_DIR}\n"
-            f"  DOCS_DIR = {DOCS_DIR}\n"
-            f"  CONTRACTS = {CONTRACTS}\n"
-            "Проверьте, что скрипт лежит в gitstart/scripts/, "
-            "а packages — в gitstart/docs/.",
-            file=sys.stderr,
-        )
-        return 1
 
-    PYDANTIC_DIR.mkdir(parents=True, exist_ok=True)
-    check_generator()
+def outputs():
+    api = yaml.safe_load(OPENAPI.read_bytes())["components"]["schemas"]
+    events = {}
+    for path in sorted((PACKAGE / "events").glob("*.v1.json")):
+        schema = json.loads(path.read_bytes())
+        events[schema["title"]] = schema
+    yield BE / OPENAPI.name, OPENAPI.read_bytes()
+    for name, schemas, aliases in [
+        ("api", api, {
+            "Platform": 'DeviceRegistration["platform"]',
+            "Provider": 'NonNullable<DeviceRegistration["provider"]>',
+            "BatchState": 'BatchStatusDto["state"]',
+            "StrategyModule": 'StrategySwitch["module"]',
+            "Sentiment": 'DashboardDto["sentiment"]',
+            "Topic": 'DashboardDto["topics"][number]',
+            "TopicDynamics": 'NonNullable<Topic["dynamics"]>[number]',
+            "ByDirectionItem": 'NonNullable<ReportDto["by_direction"]>[number]',
+        }),
+        ("events", events, {
+            "Source": 'ReviewsLabelingTaskV1["source"]',
+            "EventType": 'CasesEventV1["event_type"]',
+            "Severity": 'NonNullable<CasesEventV1["severity"]>',
+        }),
+    ]:
+        yield PACKAGE / f"pydantic/{name}.py", python_models(schemas)
+        yield PACKAGE / f"typescript/src/{name}.ts", ts_models(schemas, aliases)
 
-    for job in JOBS:
-        run_generator(job)
 
-    merge_events()
-    fix_period_alias()
-
-    print("\nГотово. Результат:")
-    for path in sorted(PYDANTIC_DIR.glob("*.py")):
-        if path.name.startswith("_"):
-            continue
-        print(f"  {path.relative_to(BASE_DIR)}  ({path.stat().st_size} байт)")
-    return 0
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="Report stale outputs without writing")
+    args = parser.parse_args()
+    stale = []
+    for path, content in outputs():
+        if args.check:
+            if not path.is_file() or path.read_bytes() != content:
+                stale.append(str(path.relative_to(ROOT)))
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+    if stale:
+        raise SystemExit("Regenerate contracts: " + ", ".join(stale))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

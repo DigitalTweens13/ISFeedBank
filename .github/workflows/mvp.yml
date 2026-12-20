@@ -26,6 +26,14 @@ jobs:
           POSTGRES_PASSWORD: local_ci_only
         ports: ['5432:5432']
         options: --health-cmd "pg_isready -U panel -d test_feedback" --health-interval 5s --health-timeout 4s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: panel_ci
+          RABBITMQ_DEFAULT_PASS: local_ci_only
+          RABBITMQ_DEFAULT_VHOST: test_dlq
+        ports: ['5672:5672']
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-timeout 5s --health-retries 15
       redis:
         image: redis:7-alpine
         ports: ['6379:6379']
@@ -46,6 +54,13 @@ jobs:
           npm ci --prefix mobile --ignore-scripts --no-audit
           npm run build
           npm run preview:mobile
+      - name: Verify published contracts against panel, gateway, clients and queues
+        run: |
+          python -m pip install -r scripts/requirements-contracts.txt -r src/individual/BECode/BE_Daev_Sprint3/requirements.txt
+          python -m scripts.generate_contracts --check
+          python -m scripts.check_glossary
+          src/individual/FECode/web/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --target ES2022 --moduleResolution bundler --allowImportingTsExtensions scripts/check_clients.ts
+          (cd deploy && . ./env.sh && python -m pytest -q ../scripts/test_contracts.py)
       - name: Install API and worker dependencies
         run: |
           python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
@@ -61,6 +76,21 @@ jobs:
         run: |
           . ./env.sh
           python tests/postgres_check.py
+      - name: Check recovery on isolated PostgreSQL and RabbitMQ
+        working-directory: deploy
+        env:
+          PGOPTIONS: -c search_path=public
+          PANEL_TEST_DATABASE_URL: postgresql://panel:local_ci_only@127.0.0.1:5432/test_dlq
+        run: |
+          . ./env.sh
+          python - <<'PYTHON'
+          import psycopg
+          with psycopg.connect("postgresql://panel:local_ci_only@127.0.0.1:5432/postgres", autocommit=True) as db:
+              db.execute("CREATE DATABASE test_dlq")
+          PYTHON
+          export RABBITMQ_HOST=127.0.0.1 RABBITMQ_PORT=5672 RABBITMQ_VHOST=test_dlq
+          export RABBITMQ_USER=panel_ci RABBITMQ_PASSWORD=local_ci_only
+          python tests/case_dlq_check.py
       - name: Check deployment and build Docker images
         working-directory: deploy
         run: |
