@@ -1,7 +1,6 @@
 # Брокер сообщений (RabbitMQ) — ИС управления обратной связью клиентов банка
 
-Компоненты контейнера «Брокер сообщений» по диаграмме C4 L3 на Python,
-в стиле ООП и с паттерном «Стратегия».
+В MVP используется [строгий профиль](INTEGRATION.md) с [общими схемами v1](../../../../docs/packages/contracts/events/README.md). Запуск приложения и проверка DLQ описаны в [deploy](../../../../deploy/README.md#проверки-bg-и-ml). Демонстрационные процессы DQ используют прежний формат сообщений. Для них выделяйте отдельный брокер.
 
 Две реализации одних и тех же четырёх компонентов с одинаковым интерфейсом:
 
@@ -10,7 +9,7 @@
 | Где хранятся сообщения | сервер RabbitMQ (на диске) | память одного процесса |
 | Части системы в разных процессах | работают вместе | нет |
 | Переживает перезапуск | да (durable + persistent) | нет |
-| Нужно | `pip install pika` + `docker compose up -d` | ничего |
+| Нужно | `python -m pip install -r requirements.txt` и RabbitMQ | ничего |
 | Для чего | продукт, защита на живом сервере | тесты, быстрая демонстрация |
 
 ## Структура
@@ -95,7 +94,7 @@ tests/                      тесты DQ, tests/fake_pika.py — имитаци
 канал без подтверждения. Это может изменить порядок выдачи. Команда `reset`
 удаляет данные и для восстановления не применяется.
 
-ACK из DLQ следует только после обработки или записи отказа в БД.
+ACK из `cases.events.dlq` следует только после обработки или записи отказа в БД.
 Обратной публикации и немедленного requeue нет. Для временных ошибок
 назначения используются отложенные повторы в БД. Заголовки транспорта
 не сбрасывают счётчик. Повтор после обрыва между commit и ACK безопасен
@@ -128,9 +127,9 @@ ACK из DLQ следует только после обработки или з
 Нужны Python 3.10+ и [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```
-cd /d D:\verisit3
-pip install -r requirements.txt
-docker compose up -d
+cd src\individual\DQCode\DQ_Zatsepina_Sprint3
+python -m pip install -r requirements.txt
+docker compose up -d --wait
 python rabbit_cli.py setup
 ```
 
@@ -138,7 +137,7 @@ python rabbit_cli.py setup
 
 ### Части системы в отдельных процессах
 
-Откройте три окна командной строки в `D:\verisit3`:
+Откройте три окна командной строки в каталоге `DQ_Zatsepina_Sprint3`:
 
 ```
 окно 1:  python labeling_worker.py --slow 2
@@ -163,7 +162,9 @@ python rabbit_cli.py setup
 python show_rabbit.py
 ```
 
-## Подключение в своих частях системы
+## Пример исторического профиля DQ
+
+Для интеграции MVP используйте [пример с проверкой схем](INTEGRATION.md). Следующий фрагмент предназначен только для отдельного демонстрационного брокера.
 
 ```python
 from message_broker.rabbitmq import build_rabbit_broker
@@ -178,13 +179,12 @@ api.basic_publish("reviews.labeling",
 
 # воркер: подписка
 worker = broker.connect("labeling_worker").channel()
-worker.basic_consume("reviews.labeling", lambda ch, d: print(d.body))
+worker.basic_consume("reviews.labeling", lambda ch, d: print("Задача получена"))
 worker.start_consuming()           # блокирует, как обычный воркер
 ```
 
 `pika.BlockingConnection` не потокобезопасен: одно соединение — один поток.
-В FastAPI удобно держать отдельное соединение на процесс и публиковать
-из синхронных обработчиков.
+В панели публикацией занимается фоновый поток. HTTP-обработчики записывают задания в outbox.
 
 **Про Celery.** Воркеры здесь — обычные процессы на нашем слое. Celery
 отправляет сообщения в собственном формате задач, поэтому смешивать в одной

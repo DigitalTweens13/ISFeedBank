@@ -1,6 +1,6 @@
 # REV-04 и REV-05. Сценарии четырёх ролей и проверка на 500 отзывах
 
-20.12.2026, ветка `fix/ml-integration-and-case-reliability`. Исходное состояние — `035db17`. Повторный запуск — дерево исправлений REV-04/05 на базе `035db17`, версия контрольного сценария [rev_acceptance.py](../deploy/tests/rev_acceptance.py) с префиксом SHA-256 `10928974af3896ee`. Отдельный сценарий с PostgreSQL, RabbitMQ и локальной моделью описывает [live_batch_load.py](../deploy/tests/live_batch_load.py). Числа ниже относятся только к локальному прогону с заменителями.
+20.12.2026, ветка `fix/ml-integration-and-case-reliability`. Исходное состояние — `035db17`. Повторный запуск — версия REV-04/05 на базе `035db17`, версия контрольного сценария [rev_acceptance.py](../deploy/tests/rev_acceptance.py) с префиксом SHA-256 `10928974af3896ee`. Отдельный сценарий с PostgreSQL, RabbitMQ и локальной моделью описывает [live_batch_load.py](../deploy/tests/live_batch_load.py). Результаты с локальными моделями приведены в [отчёте MVP](rev-report.md#ц1-с-локальной-моделью). Числа ниже относятся только к локальному прогону с заменителями.
 
 ## Как повторить
 

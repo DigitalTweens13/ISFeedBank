@@ -1,10 +1,12 @@
 # Бэкенд ISFeedBank
 
-Для общего стенда меняйте [BE_Daev_Sprint3/review_api](BE_Daev_Sprint3/review_api) и [BE_Daev_Sprint3/app](BE_Daev_Sprint3/app). [Dockerfile](../../../deploy/Dockerfile) собирает API из этих каталогов.
+Рабочая версия описана в [руководстве Backend MVP](BE_Daev_Sprint3/README.md). Для общего стенда используются [BE_Daev_Sprint3/review_api](BE_Daev_Sprint3/review_api) и [BE_Daev_Sprint3/app](BE_Daev_Sprint3/app). [Dockerfile](../../../deploy/Dockerfile) собирает API из этих каталогов.
+
+[Общая спецификация](../../../docs/packages/contracts/README.md) описывает полную панель и отдельно отмечает целевые операции. Для запуска с RabbitMQ, PostgreSQL и Redis используйте [инструкцию развёртывания](../../../deploy/README.md).
 
 ## Ранний учебный REST API
 
-Пример в `BECode/review_api` сохранён для проверки первой интеграции с ML. На общий стенд он не попадает.
+Пример в `BECode/review_api` сохранён для проверки первой интеграции с ML. На общий стенд он не попадает. Все инструкции ниже относятся к этой ранней версии. Используйте отдельную SQLite для каждой версии API.
 
 [Сквозной запуск ML и REST](../../../docs/ml/integration.md) описывает форматы, тестовую базу и подключение обработчика.
 Запускайте команды из `src/individual/BECode` в окружении Python 3.10+.
