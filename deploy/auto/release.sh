@@ -11,7 +11,9 @@ export DEMO_ORIGIN MODEL_VOLUME CERT_VOLUME
 exec 9>"$team/.deploy-lock"
 flock -n 9 || exit 0
 cd "$state"
-[[ $(cat current) != "$sha" ]] || exit 0
+current=$(cat current)
+[[ $current =~ ^[0-9a-f]{40}$ ]]
+[[ $current != "$sha" ]] || exit 0
 [[ ! -e blocked-$sha ]] || { echo "Check failed release $sha before retrying"; exit 1; }
 [[ -s $team/team.env ]]
 # Keep successive versions separate. Never run git clean in a live checkout.
@@ -23,7 +25,7 @@ git -C source checkout -q --detach "$sha"
 compose() {
     local path=$1
     shift
-    docker compose -p isfeedbank-team --env-file "$team/team.env" \
+    docker compose -p "${build_project:-isfeedbank-team}" --env-file "$team/team.env" \
       -f "$path/compose.yaml" -f "$path/compose.demo.yaml" \
       -f "$path/compose.https.yaml" -f "$path/compose.team.yaml" "$@"
 }
@@ -37,15 +39,31 @@ if [[ -z $required || "$versions" != "$required" ]]; then
     echo "Migration list differs from PostgreSQL. Apply and verify migrations separately before release."
     exit 1
 fi
-# Build first. The live services and database stay up throughout the build.
-compose "$state/source/deploy" config -q
-compose "$state/source/deploy" build api gateway worker
-python3 /usr/local/lib/isfeedbank/watch.py --check "$sha"
+# Never let BuildKit replace the only tag of a running container. With the
+# containerd image store that can make its image ID unavailable for rollback.
 services=(api gateway worker)
+compose "$state/source/deploy" config -q
+build_project=isfeedbank-candidate compose "$state/source/deploy" build "${services[@]}"
 for svc in "${services[@]}"; do
+    docker image inspect "isfeedbank-candidate-$svc:latest" >/dev/null
     image=$(docker inspect -f '{{.Image}}' "isfeedbank-team-$svc-1")
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+        # An operator may pre-stage a verified rebuild of this exact release.
+        image="isfeedbank-recovery-$svc:$current"
+        docker image inspect "$image" >/dev/null || {
+            echo "Missing rollback image for $svc at $current. Keeping running containers."
+            exit 1
+        }
+        echo "Using verified recovery tag for $svc at $current"
+    fi
     docker tag "$image" "isfeedbank-previous-$svc:local"
 done
+promote() {
+    local svc
+    for svc in "${services[@]}"; do
+        docker tag "isfeedbank-candidate-$svc:latest" "isfeedbank-team-$svc:latest" || return 1
+    done
+}
 # No database, queue, cache or TLS container replacements during automatic updates.
 up() {
     compose "$1" up -d --wait --wait-timeout 180 --no-build --pull never --no-deps "${services[@]}"
@@ -72,9 +90,10 @@ ready() {
     done
     return 1
 }
-if ! up "$state/source/deploy" || ! ready; then
+python3 /usr/local/lib/isfeedbank/watch.py --check "$sha"
+if ! promote || ! up "$state/source/deploy" || ! ready; then
     touch "blocked-$sha"
-    echo "Failed smoke check, restoring application images. Database is unchanged by rollback."
+    echo "Failed activation or smoke check, restoring application images. Database is unchanged by rollback."
     for svc in "${services[@]}"; do
         docker tag "isfeedbank-previous-$svc:local" "isfeedbank-team-$svc:latest"
     done
