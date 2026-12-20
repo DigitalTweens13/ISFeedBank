@@ -45,6 +45,21 @@ def isolated():
         broker.shutdown()
 
 
+def wait_for_dlq(channel, expected):
+    # RabbitMQ may still be routing a NACK or requeuing an unacked delivery.
+    # Observe the queue without taking the message away from the consumer.
+    deadline = time.monotonic() + 5
+    while True:
+        ready = channel.queue_declare(queue=DLQ, passive=True).method.message_count
+        if ready == expected:
+            return
+        if ready > expected:
+            raise AssertionError(f'{DLQ}: expected {expected} ready, got {ready}')
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f'{DLQ}: expected {expected} ready, got {ready}')
+        time.sleep(.02)
+
+
 def run():
     with isolated() as (store, broker):
         with TestClient(panel(store)) as c:
@@ -61,11 +76,15 @@ def run():
 
         worker = broker.connect('labeling_worker')
         publisher = worker.channel()
-        def dead_letter(event):
+        raw = worker.raw.channel()
+        raw.confirm_delivery()
+
+        def dead_letter(event, *, expected=1):
             publisher.basic_publish(PRIMARY, event)
             delivery = bg.basic_get(PRIMARY)
             assert delivery.body == event
             bg.basic_nack(delivery.delivery_tag, requeue=False)
+            wait_for_dlq(raw, expected)
 
         for event in events:
             assert store.mark_case_published(event['review_id'], event['case_id'])
@@ -86,15 +105,15 @@ def run():
         first = store.get_case(events[0]['case_id'])
         assert len(sink.sent) == 1 and first.version == 2
         bg.close()
+        wait_for_dlq(raw, 1)
         bg = broker.connect('background_worker').channel()
-        consume_dlq(bg, validation, PostgresStore(os.environ['PANEL_TEST_DATABASE_URL']), sink)
+        with patch.object(bg, 'basic_ack', wraps=bg.basic_ack) as ack:
+            consume_dlq(bg, validation, PostgresStore(os.environ['PANEL_TEST_DATABASE_URL']), sink)
+            ack.assert_called_once()
         assert len(sink.sent) == 1 and store.get_case(first.case_id) == first
 
-        raw = worker.raw.channel()
-        raw.confirm_delivery()
         raw.basic_publish(exchange='', routing_key=DLQ, mandatory=True, body=b'{"private-marker":')
-        dead_letter(events[1])
-        assert next(q.ready for q in broker.stats() if q.name == DLQ) == 2
+        dead_letter(events[1], expected=2)
         # Keep the actual scheduler and pipeline. Bind Uvicorn only on a spare
         # loopback port and prove from the audit trail which path won.
         env = dict(os.environ, ISFEED_STORAGE='postgres', DATABASE_URL=os.environ['PANEL_TEST_DATABASE_URL'],
