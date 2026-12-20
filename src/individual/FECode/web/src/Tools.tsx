@@ -1,0 +1,395 @@
+import { useEffect, useRef, useState } from 'react'
+import { prepareBatch, reuseAcceptedIds, stageLabels, batchStage } from './batch.ts'
+import { latest, maxPeriodDays, duration, type Entry } from './model.ts'
+import { live, submit, ReviewConflict } from './source.ts'
+import { Icon, href, rangeLabel } from './ui.tsx'
+
+// The analyst session owns the queue so switching between sections never aborts it.
+export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void) {
+  const [rows, setRows] = useState<Entry[]>([]),
+    [message, setMessage] = useState(''),
+    [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [fileName, nameFile] = useState(''),
+    [drag, dragging] = useState(false)
+  const [problems, issues] = useState<string[]>([])
+  const [conflict, setConflict] = useState(false)
+  const [skipped, setSkipped] = useState<number[]>([])
+  const [confirmed, record] = useState(0)
+  const [generated, generatedCount] = useState(0)
+  const [attempted, attempt] = useState(false)
+  const recovery = useRef<Entry[]>([])
+  // A corrected file has its own digest. Reopening it in this session must reuse the same IDs.
+  const correctedIds = useRef(new Map<string, Pick<Entry, 'id' | 'externalId'>>())
+  const abort = useRef<AbortController | null>(null)
+  useEffect(() => () => abort.current?.abort(), [])
+  function checkExample() {
+    const example = [
+      {
+        review_id: 'card-01',
+        text: 'Заказал карту, доставку отменили без предупреждения.',
+        published_at: '2026-12-19',
+        pairs: [{ topic_id: '102', sentiment: 'negative' }],
+      },
+      { review_id: 'card-02', published_at: '2026-12-19', pairs: [] },
+    ]
+    void choose(new File([JSON.stringify(example)], 'cards.json', { type: 'application/json' }))
+  }
+  async function choose(file?: File) {
+    if (busy) return
+    if (
+      attempted &&
+      confirmed < rows.length &&
+      !window.confirm('В пакете остались неподтверждённые записи. Заменить пакет?')
+    )
+      return
+    if (!file) recovery.current = []
+    else if (conflict) recovery.current = rows.slice(0, confirmed)
+    setConflict(false)
+    setSkipped([])
+    record(0)
+    generatedCount(0)
+    attempt(false)
+    setRows([])
+    issues([])
+    setError('')
+    setMessage('')
+    nameFile(file?.name ?? '')
+    if (!file) return
+    setBusy(true)
+    try {
+      const result = await prepareBatch(JSON.parse(await file.text()), !live)
+      generatedCount(result.generated)
+      issues(result.errors)
+      const prepared =
+        live && recovery.current.length
+          ? reuseAcceptedIds(result.entries, recovery.current)
+          : result.entries
+      setRows(
+        prepared.map((row, i) => {
+          if (!live || !row.automatic) return row
+          const original = result.entries[i].id
+          if (row.id !== original)
+            correctedIds.current.set(original, { id: row.id, externalId: row.externalId })
+          const known = correctedIds.current.get(original)
+          return known ? { ...row, ...known } : row
+        }),
+      )
+      setMessage('Прошли проверку — ' + result.entries.length + ' · Отклонено — ' + result.errors.length)
+    } catch (e) {
+      setError(
+        e instanceof SyntaxError ? 'Не удалось прочитать JSON. Проверьте файл.' : (e as Error).message,
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function save(skipConflict = false) {
+    if (busy || confirmed >= rows.length || skipConflict !== conflict) return
+    const batch = skipConflict ? rows.filter((_, index) => index !== confirmed) : rows
+    if (skipConflict) {
+      setSkipped((old) => [...old, rows[confirmed].line ?? confirmed + 1])
+      setRows(batch)
+      setConflict(false)
+    }
+    attempt(true)
+    if (!live) {
+      record(rows.length)
+      onImport(rows)
+      return
+    }
+    const c = new AbortController()
+    abort.current = c
+    setBusy(true)
+    setError('')
+    let accepted = confirmed
+    try {
+      while (accepted < batch.length) {
+        await submit(batch[accepted], c.signal)
+        accepted++
+        record(accepted)
+        setMessage('Подтверждено ' + accepted + ' из ' + batch.length)
+      }
+      recovery.current = []
+      setMessage(
+        accepted
+          ? 'Подтверждено записей — ' + accepted + '. Статус разметки показан ниже.'
+          : 'Нет записей для отправки.',
+      )
+    } catch (e) {
+      if (!c.signal.aborted) {
+        setConflict(e instanceof ReviewConflict)
+        const reason =
+          e instanceof TypeError
+            ? 'Не получили ответ сервера. Проверьте соединение и продолжите загрузку.'
+            : (e as Error).message
+        setError('Не подтверждена запись ' + (batch[accepted]?.line ?? accepted + 1) + '. ' + reason)
+      }
+    } finally {
+      if (!c.signal.aborted) {
+        setBusy(false)
+        if (accepted > confirmed) refresh()
+      }
+    }
+  }
+  const interrupted = live && attempted && confirmed < rows.length
+  useEffect(() => {
+    if (!interrupted) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [interrupted])
+  return {
+    rows,
+    confirmed,
+    conflict,
+    skipped,
+    generated,
+    busy,
+    error,
+    setError,
+    fileName,
+    drag,
+    dragging,
+    problems,
+    message,
+    choose,
+    checkExample,
+    save,
+    interrupted,
+  }
+}
+export function Upload({
+  upload,
+  snapshot,
+  refresh,
+}: {
+  upload: ReturnType<typeof useUpload>
+  snapshot: Entry[]
+  refresh: () => void
+}) {
+  const {
+    rows,
+    confirmed,
+    conflict,
+    skipped,
+    generated,
+    busy,
+    error,
+    setError,
+    fileName,
+    drag,
+    dragging,
+    problems,
+    message,
+    choose,
+    checkExample,
+    save,
+    interrupted,
+  } = upload
+  const picker = useRef<HTMLInputElement>(null)
+  const tracked = new Set(rows.slice(0, confirmed).map((r) => r.id))
+  const batch = snapshot.filter((r) => tracked.has(r.id))
+  const period = latest(batch)
+  const first = batch.reduce((s, r) => (r.date < s ? r.date : s), period.to)
+  if (duration(first, period.to) <= maxPeriodDays) period.from = first
+  const stage = batchStage(batch, rows.length)
+  return (
+    <>
+      <h1>Загрузка отзывов</h1>
+      <section className="tool">
+        <h2>Импорт из JSON</h2>
+        <p className="note">
+          {live
+            ? 'Используйте учебные отзывы. Перед сохранением система скрывает типовые номера телефонов, карт и адреса электронной почты.'
+            : 'Выберите обезличенные отзывы с готовыми оценками. Они заменят текущую выборку аналитика.'}
+        </p>
+        <label
+          className={'dropZone' + (drag ? ' dragging' : '')}
+          onDragOver={(e) => {
+            e.preventDefault()
+            if (!busy) dragging(true)
+          }}
+          onDragLeave={() => dragging(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            dragging(false)
+            if (busy) return
+            if (e.dataTransfer.files.length !== 1) {
+              void choose()
+              setError('Выберите один JSON-файл.')
+              return
+            }
+            void choose(e.dataTransfer.files[0])
+          }}
+        >
+          <input
+            className="sr"
+            type="file"
+            name="batch"
+            ref={picker}
+            disabled={busy}
+            accept=".json,application/json"
+            aria-label="Выберите JSON-файл"
+            onChange={(e) => {
+              void choose(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+          <Icon id="download" />
+          <strong>{fileName || 'Перетащите JSON-файл сюда'}</strong>
+          <small>До 1 000 записей в одном пакете</small>
+          <span>{fileName ? 'Заменить файл' : 'Выбрать файл'}</span>
+        </label>
+        <details className="schema">
+          <summary>Требования к файлу</summary>
+          <p className="note">
+            Загрузите объект с массивом reviews. Для каждой записи нужны text, rating от 1 до 5 и
+            published_at с часовым поясом. Укажите external_id для повторной загрузки. В демо также нужен
+            массив pairs. До 1 000 записей.
+          </p>
+        </details>
+        {!live && (
+          <p className="note">
+            Демо создаёт обращения по негативным оценкам тем с включённым маршрутом. Отдельные фразы
+            здесь не проверяются.
+          </p>
+        )}
+        <div className="actionRow exampleActions">
+          <a href="./example.json" className="link" download>
+            Скачать пример JSON <Icon id="download" />
+          </a>
+          {live && (
+            <button
+              className="secondary tryBatch"
+              disabled={busy}
+              onClick={async () => {
+                try {
+                  const res = await fetch('./example.json')
+                  if (!res.ok) throw Error()
+                  await choose(
+                    new File([await res.blob()], 'example.json', { type: 'application/json' }),
+                  )
+                } catch {
+                  upload.setError('Не удалось получить пример. Повторите загрузку.')
+                }
+              }}
+            >
+              Выбрать пример
+            </button>
+          )}
+          {!live && (
+            <button type="button" className="secondary tryBatch" disabled={busy} onClick={checkExample}>
+              Проверить пример с ошибкой
+            </button>
+          )}
+        </div>
+        {generated > 0 && (
+          <p className="info">
+            Без external_id — {generated}. Для этого пакета ID назначены по содержимому и номеру строки.
+            При изменении файла укажите исходные external_id, чтобы избежать дублей.
+          </p>
+        )}
+        {message && (
+          <p role="status" className="info">
+            {message}
+          </p>
+        )}
+        {!!problems.length && (
+          <div role="alert" className="errors">
+            {problems.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {skipped.length > 0 && (
+          <p className="note" role="status">
+            Пропущенные строки файла — {skipped.join(', ')}.
+          </p>
+        )}
+        {conflict && (
+          <>
+            <p className="note">
+              Замените файл или пропустите конфликтующую строку. Уже принятые отзывы останутся в системе.
+              {generated > 0 &&
+                ' При исправлении оставьте принятые строки без external_id на прежних местах и не меняйте их содержимое.'}
+            </p>
+            <div className="actionRow">
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => picker.current?.click()}
+              >
+                Выбрать исправленный файл
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => void save(true)}
+              >
+                Пропустить строку {rows[confirmed]?.line}
+                {confirmed + 1 < rows.length ? ' и продолжить' : ''}
+              </button>
+            </div>
+          </>
+        )}
+        {!conflict && rows.length > confirmed && (
+          <button className="primary" disabled={busy} onClick={() => void save()}>
+            {busy
+              ? 'Передаём…'
+              : interrupted
+                ? 'Продолжить загрузку'
+                : live
+                  ? 'Отправить на разметку'
+                  : 'Открыть на дашборде'}
+          </button>
+        )}
+      </section>
+      {confirmed > 0 && (
+        <section>
+          <div className="row heading">
+            <h2>Текущая загрузка</h2>
+            {live && (
+              <button className="link" onClick={refresh}>
+                Обновить статус <Icon id="reload" />
+              </button>
+            )}
+          </div>
+          <p className="info" role="status">
+            {interrupted ? 'Подтверждено ' + confirmed + ' из ' + rows.length : stageLabels[stage]} ·
+            Готово {batch.filter((r) => r.status === 'completed').length} из {rows.length}
+          </p>
+          {live && stage === 'done' && (
+            <div className="batchNext">
+              <strong>{rangeLabel(period)}</strong>
+              <a className="link" href={href('overview', period)}>
+                К аналитике за период <Icon id="arrow" />
+              </a>
+              <a className="link" href={href('reviews', period)}>
+                Открыть реестр за период <Icon id="arrow" />
+              </a>
+            </div>
+          )}
+          {batch
+            .filter((r) => r.status === 'failed')
+            .map((r) => (
+              <p key={r.id} role="alert">
+                Ошибка разметки отзыва {r.id}
+              </p>
+            ))}
+          <p className="note">
+            {live
+              ? 'Статус разметки обновляется автоматически.'
+              : 'В демонстрации использована загруженная разметка.'}
+          </p>
+        </section>
+      )}
+    </>
+  )
+}

@@ -1,0 +1,10 @@
+services:
+  https:
+    image: caddy:2-alpine
+    command: ["caddy","reverse-proxy","--from","${DEMO_ORIGIN:?Run demo.sh}","--to","http://gateway:8080"]
+    ports: ["80:80", "443:443"]
+    restart: unless-stopped
+    volumes: [certificates:/data]
+    depends_on: [gateway]
+volumes:
+  certificates:

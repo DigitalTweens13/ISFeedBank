@@ -1,0 +1,217 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: #fff;
+}
+html,
+body {
+  overflow: hidden;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  height: 100dvh;
+  font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.hardware {
+  display: none;
+}
+#root *,
+[role='dialog'] * {
+  scrollbar-width: none;
+}
+:focus-visible {
+  outline: 2px solid #2355d7;
+  outline-offset: -2px;
+}
+@media (min-width: 600px) and (hover: hover) {
+  html {
+    background: radial-gradient(ellipse at 50% 34%, #fff 0%, #edf2fb 75%);
+  }
+  body {
+    --bezel: 11px;
+    --radius: 51px;
+    --top: 54px;
+    --bottom: 31px;
+    position: fixed;
+    top: calc(50% - 25px);
+    left: 50%;
+    width: var(--width, 393px);
+    height: var(--height, 852px);
+    transform: translate(-50%, -50%) scale(var(--scale, 1));
+    overflow: visible;
+    padding: 0;
+    border-radius: var(--radius);
+    box-shadow:
+      0 0 0 var(--bezel) #08090c,
+      0 0 0 12px #474b53,
+      0 0 0 14px #b1b5bc,
+      0 0 0 15px #393e47,
+      0 32px 68px 8px #19274635;
+  }
+  body:before,
+  body:after {
+    position: absolute;
+    content: '';
+    background: #42454a;
+    width: 4px;
+    border-radius: 3px;
+  }
+  body:before {
+    left: -18px;
+    top: 19%;
+    height: 34px;
+    box-shadow:
+      0 75px #42454a,
+      0 101px #42454a,
+      0 150px #42454a,
+      0 176px #42454a;
+  }
+  body:after {
+    right: -18px;
+    top: 30%;
+    height: 94px;
+  }
+  #root {
+    clip-path: inset(calc(0px - var(--top)) 0 calc(0px - var(--bottom)) round var(--radius));
+    overflow: hidden;
+  }
+  .hardware {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  header.hardware {
+    height: var(--top);
+    justify-content: space-between;
+    font-size: 16px;
+    letter-spacing: -0.4px;
+    font-weight: 650;
+    padding: 0 8% 0 13%;
+  }
+  .island {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 124px;
+    height: 35px;
+    border-radius: 40px;
+    background: #050505;
+  }
+  .island:after {
+    content: '';
+    position: absolute;
+    right: 11px;
+    top: 11px;
+    width: 13px;
+    height: 13px;
+    background: radial-gradient(#172244 5%, #0a0c13 61%);
+    border-radius: 100%;
+  }
+  footer.hardware {
+    height: var(--bottom);
+  }
+  footer.hardware:after {
+    content: '';
+    width: 35%;
+    height: 5px;
+    border-radius: 8px;
+    background: #141519;
+  }
+  body[data-android] {
+    --top: 36px;
+    --bottom: 24px;
+    --radius: 34px;
+    box-shadow:
+      0 0 0 8px #111419,
+      0 0 0 10px #6b747c,
+      0 0 0 11px #212731,
+      0 24px 60px 6px #10234430;
+  }
+  body[data-android]:before {
+    display: none;
+  }
+  body[data-android]:after {
+    right: -14px;
+    top: 17%;
+    height: 72px;
+    box-shadow: 0 100px #42454a;
+  }
+  body[data-android] header {
+    padding: 0 6%;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  body[data-android] .island {
+    width: 17px;
+    height: 17px;
+  }
+  body[data-android] .island:after {
+    right: 3px;
+    top: 3px;
+    width: 11px;
+    height: 11px;
+  }
+  body[data-android] footer:after {
+    width: 26%;
+    height: 4px;
+  }
+  nav.hardware {
+    position: absolute;
+    top: calc(100% + 24px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px;
+    border-radius: 18px;
+    background: #dce4f0;
+  }
+  nav.hardware button {
+    font:
+      600 15px -apple-system,
+      BlinkMacSystemFont,
+      Arial,
+      sans-serif;
+    color: #425573;
+    border: 0;
+    border-radius: 15px;
+    background: none;
+    min-width: 102px;
+    height: 38px;
+    cursor: pointer;
+  }
+  nav.hardware button[aria-pressed='true'] {
+    color: #163ba6;
+    background: white;
+    box-shadow: 0 1px 5px #14346a20;
+  }
+  body:has([role='dialog']) header.hardware {
+    background: #0a1d3d59;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  body > div:not(#root) {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: var(--radius);
+    transform: translateZ(0);
+    pointer-events: none;
+  }
+  body > div:not(#root) [role='dialog'] {
+    pointer-events: auto !important;
+    padding-bottom: var(--bottom);
+    padding-top: var(--top);
+  }
+}

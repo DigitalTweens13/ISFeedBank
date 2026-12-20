@@ -1,0 +1,80 @@
+name: isfeedbank
+x-broker: &broker
+  RABBITMQ_HOST: broker
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: panel
+  RABBITMQ_PASSWORD: ${BROKER_PASSWORD:-local-demo-broker}
+  RABBITMQ_VHOST: /
+x-build: &build
+  context: ../../..
+  dockerfile: src/individual/FECode/Dockerfile
+services:
+  db:
+    restart: unless-stopped
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: feedback
+      POSTGRES_USER: panel
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-local-demo-postgres}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "panel", "-d", "feedback"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  cache:
+    restart: unless-stopped
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+  broker:
+    restart: unless-stopped
+    image: rabbitmq:4-alpine
+    hostname: broker
+    environment:
+      RABBITMQ_DEFAULT_USER: panel
+      RABBITMQ_DEFAULT_PASS: ${BROKER_PASSWORD:-local-demo-broker}
+    volumes: [messages:/var/lib/rabbitmq]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 8s
+      retries: 25
+  api:
+    restart: unless-stopped
+    build:
+      <<: *build
+      target: api
+    ports: ["127.0.0.1:${PANEL_PORT:-4181}:4180"]
+    environment:
+      <<: *broker
+      ISFEED_STORAGE: postgres
+      DATABASE_URL: postgresql://panel@db:5432/feedback
+      PGPASSWORD: ${DB_PASSWORD:-local-demo-postgres}
+      REDIS_URL: redis://cache:6379/0
+      INITIAL_DATA: ${INITIAL_DATA:-example}
+    depends_on:
+      db: {condition: service_healthy}
+      broker: {condition: service_healthy}
+      cache: {condition: service_started}
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:4180/health',timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 30
+  worker:
+    build:
+      <<: *build
+      target: worker
+    restart: on-failure:5
+    environment:
+      <<: *broker
+      ISFEED_API: http://api:4180/api/v1
+      SENTIMENT_ENCODER: /models/sentiment
+      TOPIC_ENCODER: /models/topic
+    volumes: [weights:/models]
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  database:
+  messages:
+  weights:

@@ -1,0 +1,4 @@
+[
+  {"fragment_id": "example-1:0", "topic_id": "transfers", "complaint_id": null},
+  {"fragment_id": "example-1:1", "topic_id": "transfers", "complaint_id": "complaint-example-1"}
+]

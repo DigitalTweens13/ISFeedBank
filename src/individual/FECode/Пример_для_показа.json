@@ -1,0 +1,18 @@
+{
+  "reviews": [
+    {
+      "external_id": "presentation-01",
+      "source": "file_import",
+      "published_at": "2026-12-19T13:00:00+03:00",
+      "text": "Перевод прошёл быстро. Банкомат не выдал наличные.",
+      "rating": 3
+    },
+    {
+      "external_id": "presentation-02",
+      "source": "file_import",
+      "published_at": "2026-12-19T13:01:00+03:00",
+      "text": "Не могу погасить ипотеку. Приложение не работает.",
+      "rating": 1
+    }
+  ]
+}

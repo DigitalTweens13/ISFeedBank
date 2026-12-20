@@ -1,0 +1,369 @@
+/* One shell for the analyst, direction teams and administrator. */
+.appHeader {
+  position: sticky;
+  top: 0;
+  background: rgb(255 255 255 / 94%);
+  backdrop-filter: blur(20px);
+}
+html {
+  scroll-padding-top: 92px;
+}
+.userTools summary.account {
+  width: auto;
+  min-width: 146px;
+  gap: 10px;
+  height: 48px;
+}
+.account span small {
+  font-size: 12px;
+  line-height: 1.15;
+  max-width: 153px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.appHeader .userTools .account svg:first-child {
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  flex-shrink: 0;
+}
+.appHeader .userTools .account svg:last-child {
+  width: 15px;
+  flex-shrink: 0;
+}
+.link.back {
+  width: fit-content;
+  margin: 30px 0 16px;
+}
+main:focus {
+  outline: none;
+}
+main:has(.page) {
+  padding-bottom: 54px;
+}
+.page .tool,
+.page .entries,
+.page .details {
+  margin-bottom: 0;
+}
+.appHeader .helpButton:disabled svg {
+  opacity: 0.55;
+}
+.page .back + h1,
+.page .back + .row,
+.page .back + .page .heading {
+  margin-top: 0;
+}
+.outcomes {
+  border-top: 1px solid var(--line);
+  margin-top: 25px;
+  padding-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.outcomes > * {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 510;
+  color: var(--mid);
+  background: #f6f8fc;
+}
+.outcomes strong {
+  font-weight: 620;
+  font-size: 17px;
+  margin-left: auto;
+}
+.outcomes a {
+  color: var(--ink);
+}
+.outcomes a svg {
+  width: 15px;
+  color: var(--blue);
+}
+.outcomes a:hover {
+  background: #e8f0ff;
+  color: #1846b1;
+}
+.outcomeFilter,
+.batchNext {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  color: var(--mid);
+  margin: 0 0 22px;
+}
+.batchNext {
+  gap: 24px;
+  margin-top: 20px;
+}
+.caseState {
+  background: #edf3ff;
+  color: #194aad;
+  border-radius: 22px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.outcomeDetails {
+  background: #f5f8fe;
+  padding: 22px 24px;
+  border-radius: 18px;
+  margin-top: 16px;
+}
+.outcomeDetails h3 {
+  margin: 0 0 14px;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.outcomeDetails > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  font-size: 15px;
+}
+.outcomeDetails strong,
+.reportCases strong {
+  font-weight: 560;
+}
+.outcomeDetails > div + div {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e1e9f4;
+}
+.outcomeDetails .flowIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: white;
+  color: var(--blue);
+}
+.outcomeDetails small {
+  margin-top: 2px;
+}
+.caseState {
+  background: white;
+}
+.readOnly {
+  color: var(--mid);
+  font-size: 14px;
+}
+.reportCases {
+  margin: 8px 0 26px;
+  border-block: 1px solid var(--line);
+}
+.reportCases summary {
+  cursor: pointer;
+  color: var(--blue);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 540;
+  padding: 16px 0;
+  font-size: 15px;
+}
+.reportCases summary::-webkit-details-marker {
+  display: none;
+}
+.reportCases[open] svg {
+  transform: rotate(180deg);
+}
+.reportCases > div {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  padding: 10px 0 19px;
+}
+.reportCases > div > span {
+  flex-shrink: 0;
+}
+.caseRow .casePreview {
+  font-weight: 530;
+  line-height: 1.38;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.caseRow small {
+  font-size: 13px;
+}
+.emptyCases {
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+  padding: 36px 0;
+}
+.emptyCases > svg {
+  box-sizing: content-box;
+  padding: 14px;
+  width: 25px;
+  height: 25px;
+  border-radius: 18px;
+  background: #edf3ff;
+  color: var(--blue);
+}
+@media (min-width: 761px) {
+  .caseRow,
+  .caseLabels {
+    grid-template-columns: minmax(0, 1.52fr) minmax(0, 0.69fr) minmax(0, 1.1fr) 22px;
+  }
+  .caseRow {
+    margin-inline: -12px;
+    padding-inline: 18px;
+  }
+  .caseRow:hover {
+    border-radius: 16px;
+  }
+}
+@media (max-width: 940px) {
+  .outcomes {
+    gap: 7px;
+  }
+  .outcomes > * {
+    font-size: 14px;
+    padding: 11px 9px;
+    gap: 4px;
+  }
+  .userTools summary.account {
+    min-width: 0;
+  }
+}
+@media (max-width: 760px) {
+  html {
+    scroll-padding-top: 140px;
+  }
+  .appHeader .userTools summary.account {
+    height: 36px;
+    gap: 0;
+    min-width: 0;
+  }
+  .appHeader .userTools .account svg:last-child {
+    display: none;
+  }
+  .link.back {
+    margin: 22px 0 12px;
+  }
+  .outcomes {
+    grid-template-columns: 1fr;
+    margin-top: 17px;
+    padding-top: 14px;
+  }
+  .outcomes > * {
+    padding: 10px 14px;
+  }
+  .outcomeDetails {
+    padding: 16px;
+  }
+  .outcomeDetails > div {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .outcomeDetails .flowIcon {
+    display: none;
+  }
+  .outcomeDetails .caseState {
+    justify-self: start;
+  }
+  .batchNext {
+    gap: 15px;
+  }
+  .caseRow .casePreview {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .outcomes a {
+    transition:
+      background 0.22s ease,
+      color 0.22s ease;
+  }
+  .outcomes svg,
+  .reportCases summary svg {
+    transition: transform 0.23s cubic-bezier(0.2, 0.72, 0.24, 1);
+  }
+  .outcomes a:hover svg {
+    transform: translateX(3px);
+  }
+  .reportCases[open] > div,
+  .outcomeDetails {
+    animation: reveal 0.24s var(--ease-out);
+  }
+  .appHeader .helpButton:disabled svg {
+    animation: loadingTurn 1.1s linear infinite;
+  }
+}
+@keyframes loadingTurn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 760px) {
+  .tool table.directionTable {
+    min-width: 0;
+    display: block;
+  }
+  .directionTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .directionTable tbody {
+    display: block;
+  }
+  .directionTable tr {
+    display: grid;
+    grid-template-columns: 1fr 1.65fr;
+    gap: 12px;
+    padding: 17px 0;
+    border-top: 1px solid var(--line);
+  }
+  .directionTable tr td {
+    text-align: left;
+    border: 0;
+    padding: 0;
+    width: auto;
+    white-space: normal;
+    font-size: 15px;
+  }
+  .directionTable tr td:first-child {
+    grid-column: 1/-1;
+    font-weight: 600;
+  }
+  .directionTable td[data-label]::before {
+    content: attr(data-label);
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--mid);
+    display: block;
+    margin-bottom: 4px;
+  }
+}
+.accountMenu .mobileLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.accountMenu .mobileLink svg {
+  width: 16px;
+}

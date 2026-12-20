@@ -1,0 +1,157 @@
+/* The static state is complete. Motion only describes how it changes. */
+@keyframes reveal {
+  from {
+    transform: translateY(4px);
+    opacity: 0.55;
+  }
+}
+@keyframes soften {
+  from {
+    opacity: 0.42;
+  }
+}
+@keyframes glass {
+  from {
+    transform: translate(8px, 4px);
+    opacity: 0.78;
+  }
+}
+@keyframes tooltip {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-out: cubic-bezier(0.2, 0.72, 0.24, 1);
+    --ease-flow: cubic-bezier(0.32, 0.08, 0.2, 1);
+    --data-motion: 420ms var(--ease-flow);
+    --control-motion: 180ms var(--ease-out);
+  }
+  .page {
+    animation: reveal 250ms var(--ease-out);
+  }
+  .heroArt {
+    animation: glass 620ms var(--ease-out);
+  }
+  .summary h2,
+  .evidence,
+  .empty {
+    animation: reveal 240ms var(--ease-out);
+  }
+  .trendPanel .plot {
+    animation: soften 260ms var(--ease-out);
+  }
+  .toneBar i {
+    transition: flex-grow var(--data-motion);
+  }
+  .columns rect {
+    transition:
+      y var(--data-motion),
+      height var(--data-motion);
+  }
+  .hit,
+  tr[data-topic] {
+    transition: background-color var(--control-motion);
+  }
+  .tip {
+    animation: tooltip 150ms var(--ease-out);
+    transition: left 175ms var(--ease-out);
+  }
+  nav .indicator {
+    transition: transform 300ms var(--ease-flow);
+  }
+  nav a,
+  .link {
+    transition: color var(--control-motion);
+  }
+  button:not(.hit),
+  .filters select {
+    transition:
+      background-color var(--control-motion),
+      border-color var(--control-motion),
+      box-shadow var(--control-motion),
+      transform 130ms var(--ease-out);
+  }
+  button:not(.hit):active {
+    transform: scale(0.986);
+  }
+  .filters select:hover,
+  .filters .date:hover {
+    box-shadow: 0 3px 12px #1637660b;
+  }
+  .link svg,
+  tr svg,
+  .w05-topics summary::before {
+    transition: transform 210ms var(--ease-out);
+  }
+  .link:hover svg,
+  tr:hover svg {
+    transform: translateX(3px);
+  }
+  .back:hover svg {
+    transform: translateX(-3px);
+  }
+  dialog {
+    opacity: 0;
+    transform: translateY(5px) scale(0.989);
+    transition:
+      opacity 160ms ease,
+      transform 200ms var(--ease-out),
+      overlay 200ms allow-discrete,
+      display 200ms allow-discrete;
+  }
+  dialog[open] {
+    opacity: 1;
+    transform: none;
+  }
+  dialog::backdrop {
+    opacity: 0;
+    transition:
+      opacity 200ms ease,
+      overlay 200ms allow-discrete,
+      display 200ms allow-discrete;
+  }
+  dialog[open]::backdrop {
+    opacity: 1;
+  }
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+  @supports (interpolate-size: allow-keywords) {
+    .w05-topics details::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: clip;
+      opacity: 0;
+      transition:
+        height 260ms var(--ease-flow),
+        opacity 190ms ease,
+        content-visibility 260ms allow-discrete;
+    }
+    .w05-topics details[open]::details-content {
+      height: auto;
+      opacity: 1;
+    }
+  }
+}
+
+/* Explicitly stop transitions already running when the OS setting changes. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    transition-property: none;
+  }
+  .w05-topics details::details-content {
+    transition-property: none;
+  }
+}

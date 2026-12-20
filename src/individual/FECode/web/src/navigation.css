@@ -1,0 +1,176 @@
+.appHeader {
+  position: relative;
+  z-index: 6;
+  background: #fff;
+  border-bottom: 1px solid #e8edf5;
+}
+.appHeader .wrap {
+  height: 76px;
+  gap: clamp(28px, 5vw, 76px);
+}
+.siteNav {
+  width: 354px;
+  max-width: 40vw;
+  z-index: 2;
+}
+.siteNav .indicator {
+  width: 33.333333%;
+  background: #eaf1ff;
+}
+.siteNav.twoTabs .indicator {
+  width: 50%;
+}
+@media (min-width: 761px) {
+  .siteNav.twoTabs {
+    width: 250px;
+  }
+}
+.siteNav > a {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+}
+.userTools {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.helpButton {
+  display: grid;
+  place-items: center;
+  color: #506485;
+  width: 36px;
+  height: 38px;
+  border-radius: 18px;
+}
+.helpButton svg {
+  width: 21px;
+  height: 21px;
+}
+.helpButton:hover,
+.account:hover,
+.accountMenu[open] .account {
+  background: #f3f7ff;
+  color: var(--blue);
+}
+.userTools .account {
+  height: 40px;
+  width: 220px;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--ink);
+  font-weight: 520;
+  border-radius: 22px;
+  padding: 0 10px;
+}
+.account svg:first-child {
+  background: #e8f0ff;
+  color: #204eb6;
+  padding: 6px;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+}
+.account span {
+  margin-right: auto;
+}
+.accountMenu > div {
+  right: 0;
+}
+.siteHelp {
+  width: min(475px, 93%);
+  max-width: 93%;
+  padding: 30px;
+}
+.siteHelp h3 {
+  margin: 20px 0 5px;
+  font-weight: 600;
+  font-size: 17px;
+}
+.siteHelp p {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--mid);
+  line-height: 1.5;
+}
+.siteHelp .helpRole {
+  font-weight: 500;
+  color: var(--blue);
+  margin-top: 5px;
+}
+.siteHelp small {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 22px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .account {
+    transition:
+      background var(--control-motion),
+      color var(--control-motion);
+  }
+}
+@media (max-width: 1100px) {
+  .appHeader .wrap {
+    gap: 20px;
+  }
+  .userTools {
+    gap: 5px;
+  }
+  .siteNav {
+    width: 326px;
+  }
+}
+@media (max-width: 940px) {
+  .userTools .account {
+    width: auto;
+    padding: 0 4px;
+    gap: 3px;
+  }
+  .siteNav {
+    width: min(328px, 43vw);
+  }
+}
+@media (max-width: 760px) {
+  .appHeader .wrap {
+    height: auto;
+    padding: 12px 0 10px;
+    gap: 10px 0;
+  }
+  .siteNav {
+    width: 100%;
+    max-width: none;
+    z-index: 1;
+  }
+  .siteNav > a {
+    height: 38px;
+  }
+  .userTools {
+    gap: 2px;
+    z-index: 2;
+  }
+  .siteHelp {
+    padding: 22px;
+  }
+}
+@media (max-width: 360px) {
+  .appHeader .brand {
+    font-size: 18px;
+    gap: 5px;
+  }
+  .appHeader .brand img {
+    width: 29px;
+    height: 29px;
+  }
+  .siteNav {
+    font-size: 13px;
+  }
+  .helpButton {
+    width: 32px;
+  }
+  .account svg:first-child {
+    width: 27px;
+    height: 27px;
+  }
+}
