@@ -3,6 +3,7 @@ WORKDIR /ui
 COPY src/individual/FECode/web/package*.json ./
 COPY src/individual/FECode/web/mobile/package*.json ./mobile/
 RUN npm ci --no-fund --no-audit --ignore-scripts && npm ci --prefix mobile --no-fund --no-audit --ignore-scripts
+COPY docs/packages/contracts/typescript/src/api.ts /docs/packages/contracts/typescript/src/api.ts
 COPY src/individual/FECode/web/ .
 RUN npm run build && npm run preview:mobile
 
@@ -29,7 +30,9 @@ CMD ["sh","-ec","python fetch_models.py && exec python -m ml_worker"]
 
 FROM common AS api
 RUN pip install --no-cache-dir 'fastapi>=0.115,<1' 'pydantic>=2.10,<3' 'uvicorn>=0.30,<1' 'PyJWT>=2.10,<3' 'psycopg[binary]>=3.2,<4' 'redis>=5,<7'
-COPY docs/packages ./packages
+COPY docs/packages/__init__.py ./packages/
+COPY docs/packages/contracts/__init__.py ./packages/contracts/
+COPY docs/packages/contracts/pydantic ./packages/contracts/pydantic
 COPY src/individual/BGCode/case_processing ./src/individual/BGCode/case_processing
 ENV PYTHONPATH=/opt/bank/src/individual/BGCode
 COPY src/individual/BECode/BE_Daev_Sprint3/consume_cases.py ./

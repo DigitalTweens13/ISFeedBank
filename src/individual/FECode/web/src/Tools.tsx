@@ -1,10 +1,48 @@
 import { useEffect, useRef, useState } from 'react'
-import { prepareBatch, reuseAcceptedIds, stageLabels, batchStage } from './batch.ts'
+import { prepareBatch, stageLabels, batchStage, lastBatch, rememberBatch, pending } from './batch.ts'
 import { latest, maxPeriodDays, duration, type Entry } from './model.ts'
-import { live, submit, ReviewConflict } from './source.ts'
+import { live, submitBatch, readBatchStatus, ReviewConflict } from './source.ts'
 import { Icon, href, rangeLabel } from './ui.tsx'
 
-// The analyst session owns the queue so switching between sections never aborts it.
+// Poll only the authenticated server. A snapshot of individual reviews cannot prove batch success.
+function useBatchStatus() {
+  const [id, setId] = useState(() => (live ? lastBatch() : ''))
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof readBatchStatus>>>()
+  const [unavailable, setUnavailable] = useState(false)
+  const [revision, retry] = useState(0)
+  useEffect(() => {
+    if (!id) return
+    const controller = new AbortController()
+    const { signal } = controller
+    let timer: number
+    async function read() {
+      try {
+        const next = await readBatchStatus(id, signal)
+        if (signal.aborted) return
+        setStatus(next)
+        setUnavailable(false)
+        if (pending(next)) timer = window.setTimeout(read, 2000)
+      } catch {
+        if (signal.aborted) return
+        setUnavailable(true)
+        timer = window.setTimeout(read, 10000)
+      }
+    }
+    void read()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [id, revision])
+  function track(id: string) {
+    setStatus(undefined)
+    setUnavailable(false)
+    setId(id)
+    rememberBatch(id)
+  }
+  return { id, status, unavailable, track, reload: () => retry((n) => n + 1) }
+}
+
 export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void) {
   const [rows, setRows] = useState<Entry[]>([]),
     [message, setMessage] = useState(''),
@@ -13,14 +51,12 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
   const [fileName, nameFile] = useState(''),
     [drag, dragging] = useState(false)
   const [problems, issues] = useState<string[]>([])
-  const [conflict, setConflict] = useState(false)
+  const [conflict, setConflict] = useState<number | null>(null)
+  const tracking = useBatchStatus()
   const [skipped, setSkipped] = useState<number[]>([])
   const [confirmed, record] = useState(0)
   const [generated, generatedCount] = useState(0)
   const [attempted, attempt] = useState(false)
-  const recovery = useRef<Entry[]>([])
-  // A corrected file has its own digest. Reopening it in this session must reuse the same IDs.
-  const correctedIds = useRef(new Map<string, Pick<Entry, 'id' | 'externalId'>>())
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
   function checkExample() {
@@ -43,9 +79,8 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
       !window.confirm('В пакете остались неподтверждённые записи. Заменить пакет?')
     )
       return
-    if (!file) recovery.current = []
-    else if (conflict) recovery.current = rows.slice(0, confirmed)
-    setConflict(false)
+    if (live) tracking.track('')
+    setConflict(null)
     setSkipped([])
     record(0)
     generatedCount(0)
@@ -61,20 +96,7 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
       const result = await prepareBatch(JSON.parse(await file.text()), !live)
       generatedCount(result.generated)
       issues(result.errors)
-      const prepared =
-        live && recovery.current.length
-          ? reuseAcceptedIds(result.entries, recovery.current)
-          : result.entries
-      setRows(
-        prepared.map((row, i) => {
-          if (!live || !row.automatic) return row
-          const original = result.entries[i].id
-          if (row.id !== original)
-            correctedIds.current.set(original, { id: row.id, externalId: row.externalId })
-          const known = correctedIds.current.get(original)
-          return known ? { ...row, ...known } : row
-        }),
-      )
+      setRows(result.entries)
       setMessage('Прошли проверку — ' + result.entries.length + ' · Отклонено — ' + result.errors.length)
     } catch (e) {
       setError(
@@ -85,12 +107,12 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
     }
   }
   async function save(skipConflict = false) {
-    if (busy || confirmed >= rows.length || skipConflict !== conflict) return
-    const batch = skipConflict ? rows.filter((_, index) => index !== confirmed) : rows
-    if (skipConflict) {
-      setSkipped((old) => [...old, rows[confirmed].line ?? confirmed + 1])
+    if (busy || confirmed >= rows.length || skipConflict !== (conflict !== null)) return
+    const batch = rows.filter((_, i) => i !== conflict)
+    if (conflict !== null) {
+      setSkipped((old) => [...old, rows[conflict].line ?? conflict + 1])
       setRows(batch)
-      setConflict(false)
+      setConflict(null)
     }
     attempt(true)
     if (!live) {
@@ -102,34 +124,31 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
     abort.current = c
     setBusy(true)
     setError('')
-    let accepted = confirmed
     try {
-      while (accepted < batch.length) {
-        await submit(batch[accepted], c.signal)
-        accepted++
-        record(accepted)
-        setMessage('Подтверждено ' + accepted + ' из ' + batch.length)
+      if (!batch.length) {
+        setMessage('Нет записей для отправки.')
+        return
       }
-      recovery.current = []
-      setMessage(
-        accepted
-          ? 'Подтверждено записей — ' + accepted + '. Статус разметки показан ниже.'
-          : 'Нет записей для отправки.',
-      )
+      const id = await submitBatch(batch, c.signal)
+      if (c.signal.aborted) return
+      tracking.track(id)
+      record(batch.length)
+      setMessage('Подтверждено записей — ' + batch.length + '. Статус разметки показан ниже.')
+      refresh()
     } catch (e) {
-      if (!c.signal.aborted) {
-        setConflict(e instanceof ReviewConflict)
-        const reason =
+      if (c.signal.aborted) return
+      if (e instanceof ReviewConflict && batch[e.index]) {
+        setConflict(e.index)
+        setError('Запись ' + (batch[e.index].line ?? e.index + 1) + '. ' + e.message)
+      } else {
+        setError(
           e instanceof TypeError
             ? 'Не получили ответ сервера. Проверьте соединение и продолжите загрузку.'
-            : (e as Error).message
-        setError('Не подтверждена запись ' + (batch[accepted]?.line ?? accepted + 1) + '. ' + reason)
+            : (e as Error).message,
+        )
       }
     } finally {
-      if (!c.signal.aborted) {
-        setBusy(false)
-        if (accepted > confirmed) refresh()
-      }
+      if (!c.signal.aborted) setBusy(false)
     }
   }
   const interrupted = live && attempted && confirmed < rows.length
@@ -144,6 +163,7 @@ export function useUpload(refresh: () => void, onImport: (rows: Entry[]) => void
   }, [interrupted])
   return {
     rows,
+    tracking,
     confirmed,
     conflict,
     skipped,
@@ -173,6 +193,7 @@ export function Upload({
 }) {
   const {
     rows,
+    tracking,
     confirmed,
     conflict,
     skipped,
@@ -196,7 +217,8 @@ export function Upload({
   const period = latest(batch)
   const first = batch.reduce((s, r) => (r.date < s ? r.date : s), period.to)
   if (duration(first, period.to) <= maxPeriodDays) period.from = first
-  const stage = batchStage(batch, rows.length)
+  const stage = live ? tracking.status?.state : batchStage(batch, rows.length)
+  const ready = batch.filter((r) => r.status === 'completed').length
   return (
     <>
       <h1>Загрузка отзывов</h1>
@@ -311,13 +333,9 @@ export function Upload({
             Пропущенные строки файла — {skipped.join(', ')}.
           </p>
         )}
-        {conflict && (
+        {conflict !== null && (
           <>
-            <p className="note">
-              Замените файл или пропустите конфликтующую строку. Уже принятые отзывы останутся в системе.
-              {generated > 0 &&
-                ' При исправлении оставьте принятые строки без external_id на прежних местах и не меняйте их содержимое.'}
-            </p>
+            <p className="note">Замените файл или отправьте новый пакет без конфликтующей строки.</p>
             <div className="actionRow">
               <button
                 type="button"
@@ -333,13 +351,13 @@ export function Upload({
                 disabled={busy}
                 onClick={() => void save(true)}
               >
-                Пропустить строку {rows[confirmed]?.line}
-                {confirmed + 1 < rows.length ? ' и продолжить' : ''}
+                Пропустить строку {rows[conflict]?.line}
+                {rows.length > 1 ? ' и продолжить' : ''}
               </button>
             </div>
           </>
         )}
-        {!conflict && rows.length > confirmed && (
+        {conflict === null && rows.length > confirmed && (
           <button className="primary" disabled={busy} onClick={() => void save()}>
             {busy
               ? 'Передаём…'
@@ -351,21 +369,33 @@ export function Upload({
           </button>
         )}
       </section>
-      {confirmed > 0 && (
+      {(confirmed > 0 || tracking.id) && (
         <section>
           <div className="row heading">
             <h2>Текущая загрузка</h2>
             {live && (
-              <button className="link" onClick={refresh}>
+              <button
+                className="link"
+                onClick={() => {
+                  tracking.reload()
+                  refresh()
+                }}
+              >
                 Обновить статус <Icon id="reload" />
               </button>
             )}
           </div>
+          {tracking.id && <p className="note">Пакет {tracking.id}</p>}
+          {tracking.unavailable && (
+            <p role="alert">Статус пакета недоступен. Повторим запрос автоматически.</p>
+          )}
           <p className="info" role="status">
-            {interrupted ? 'Подтверждено ' + confirmed + ' из ' + rows.length : stageLabels[stage]} ·
-            Готово {batch.filter((r) => r.status === 'completed').length} из {rows.length}
+            {stage ? stageLabels[stage] : 'Уточняем статус'}
+            {tracking.status?.progress != null &&
+              ' · Обработано ' + tracking.status.progress + '%'}
+            {confirmed > 0 && ' · Готово ' + ready + ' из ' + rows.length}
           </p>
-          {live && stage === 'done' && (
+          {live && stage === 'done' && confirmed > 0 && ready === confirmed && (
             <div className="batchNext">
               <strong>{rangeLabel(period)}</strong>
               <a className="link" href={href('overview', period)}>

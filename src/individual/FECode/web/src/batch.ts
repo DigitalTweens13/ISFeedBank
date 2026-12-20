@@ -1,3 +1,8 @@
+import type {
+  BatchReport,
+  BatchStatusDto,
+  ReviewBatch,
+} from '../../../../../docs/packages/contracts/typescript/src/api.ts'
 import { readBatch, type Entry } from './model.ts'
 
 // Include the position so identical reviews in one source file remain distinct.
@@ -113,23 +118,73 @@ export function inspectBatch(json: unknown, demo: boolean, batchKey?: string) {
   }
   return { entries, errors, generated }
 }
-// Only carry over accepted lines of the package being corrected. Equal text alone is not an ID.
-export function reuseAcceptedIds(next: Entry[], accepted: Entry[]) {
-  const prior = new Map(accepted.filter((r) => r.automatic).map((r) => [r.line, r]))
-  return next.map((row) => {
-    const old = prior.get(row.line)
-    if (
-      !row.automatic ||
-      !old ||
-      row.text !== old.text ||
-      row.rating !== old.rating ||
-      row.source !== old.source ||
-      row.publishedAt !== old.publishedAt
-    )
-      return row
-    return { ...row, id: old.id, externalId: old.externalId }
+export function asBatch(entries: Entry[]): ReviewBatch {
+  const reviews = entries.map((row) => {
+    if (!row.externalId || !row.publishedAt || !row.rating || !row.source)
+      throw Error('Проверьте данные отзыва.')
+    return {
+      external_id: row.externalId,
+      source: row.source,
+      published_at: row.publishedAt,
+      rating: row.rating,
+      text: row.text,
+    }
   })
+  return { reviews }
 }
+
+const storageKey = 'isfeed.batch'
+const isId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+
+// Only an opaque ID survives reload. Never cache the file, status or authorization header.
+export function lastBatch(): string {
+  try {
+    const id = sessionStorage.getItem(storageKey)
+    if (isId(id)) return id
+  } catch {
+    // Storage can be disabled.
+  }
+  return ''
+}
+
+export function rememberBatch(id: string) {
+  try {
+    if (isId(id)) sessionStorage.setItem(storageKey, id)
+    else sessionStorage.removeItem(storageKey)
+  } catch {
+    // Polling in memory remains available.
+  }
+}
+
+export function confirmedBatch(report: BatchReport, count: number) {
+  if (
+    !isId(report.batch_id) ||
+    report.accepted !== count ||
+    report.rejected !== 0 ||
+    report.markup_queued === false
+  )
+    throw Error('Сервер не подтвердил загрузку всего пакета. Повторите запрос.')
+  return report.batch_id
+}
+
+export function checkedStatus(id: string, value: BatchStatusDto) {
+  const { state, progress } = value
+  if (
+    value.batch_id !== id ||
+    typeof state !== 'string' ||
+    !Object.hasOwn(stageLabels, state) ||
+    (progress != null && (!Number.isInteger(progress) || progress < 0 || progress > 100)) ||
+    (state === 'done' && progress != null && progress !== 100)
+  )
+    throw Error('Проверьте ответ о состоянии пакета.')
+  return value
+}
+
+export function pending({ state, progress }: BatchStatusDto) {
+  return state !== 'done' && (state !== 'failed' || (progress != null && progress < 100))
+}
+
 export function batchStage(rows: Entry[], expected: number) {
   if (rows.some((r) => r.status === 'failed')) return 'failed'
   if (!expected || rows.length < expected) return 'received'

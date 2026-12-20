@@ -52,7 +52,7 @@ export function csv(rows: (number | string)[][]) {
   return '\ufeff' + rows.map((row) => row.map(field).join(';')).join('\r\n')
 }
 
-function measure(incoming: Case[], closed: Closed[]) {
+function measure(incoming: Case[], closed: Closed[], now: number) {
   const times = closed.flatMap((c) => (c.hours === null ? [] : [c.hours]))
   const answered = incoming.filter((c) => c.first_reaction_at !== null)
   const measured = answered.filter(
@@ -68,6 +68,10 @@ function measure(incoming: Case[], closed: Closed[]) {
     timed: times.length,
     mean: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null,
     answered: answered.length,
+    overdue: incoming.filter(
+      ({ due_at, first_reaction_at, closed_at }) =>
+        !first_reaction_at && !closed_at && due_at && Date.parse(due_at) < now,
+    ).length,
     measured: measured.length,
     onTime,
     sla: measured.length ? (100 * onTime) / measured.length : null,
@@ -85,7 +89,12 @@ export function activity(items: Case[], demo: Closed[] = []) {
   const days = [...dates].sort()
   return { items, closed, range: days.length ? { from: days[0], to: days[days.length - 1] } : undefined }
 }
-export function processing(data: ReturnType<typeof activity>, from: string, to: string) {
+export function processing(
+  data: ReturnType<typeof activity>,
+  from: string,
+  to: string,
+  now = Date.now(),
+) {
   const inPeriod = (d: string) => d >= from && d <= to
   const incoming = data.items.filter((c) => inPeriod(c.created_at.slice(0, 10)))
   const selected = data.closed.filter((c) => inPeriod(c.date))
@@ -95,9 +104,10 @@ export function processing(data: ReturnType<typeof activity>, from: string, to: 
     ...measure(
       incoming.filter((c) => c.direction === id),
       selected.filter((c) => c.direction === id),
+      now,
     ),
   }))
-  const total = measure(incoming, selected)
+  const total = measure(incoming, selected, now)
   const events = new Map<string, { date: string; received: number; closed: number }>()
   function count(date: string, key: 'received' | 'closed') {
     const d = events.get(date) ?? { date, received: 0, closed: 0 }
@@ -118,6 +128,7 @@ export function processing(data: ReturnType<typeof activity>, from: string, to: 
       m.measured,
       m.onTime,
       m.sla === null ? 'Нет данных' : +m.sla.toFixed(1),
+      m.overdue,
     ]
   }
   const download = [
@@ -131,7 +142,8 @@ export function processing(data: ReturnType<typeof activity>, from: string, to: 
       'Взято в работу из поступивших',
       'С известной реакцией и сроком',
       'Из них в срок',
-      'В срок, %',
+      'В срок среди реакций с известным сроком, %',
+      'Просрочено без реакции на момент отчёта',
     ],
     ...rows.map((r) => exportRow(r.name, r)),
     exportRow('Всего', total),

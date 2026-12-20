@@ -10,14 +10,17 @@ DOUBLES = r'''
 flock() { :; }
 sleep() { :; }
 git() { if [[ $* == *rev-parse* ]]; then echo "$NEW"; fi; }
-find() { echo 001_initial.sql; }
+find() { printf '%s\n' 001_initial.sql 004_review_batch_items.sql 004_assignment_recovery.sql 005_case_event_failures.sql; }
 python3() { echo gate >> log; [[ $CASE != changed ]]; }
 curl() { if [[ $* == */panel/ ]]; then echo 'action="/enter"'; else echo 401; fi; }
 docker() {
     echo "$*" >> log
     case "$*" in
         *SELECT*purpose*) echo archive ;;
-        *SELECT*version*) if [[ $CASE == migration ]]; then echo 000; else echo 001_initial.sql; fi ;;
+        *SELECT*version*) echo 001_initial.sql
+            [[ $CASE == missing_batch ]] || echo 004_review_batch_items.sql
+            [[ $CASE == missing_recovery ]] || echo 004_assignment_recovery.sql
+            if [[ $CASE != migration ]]; then echo 005_case_event_failures.sql; fi ;;
         *" build "*)
             if [[ $* != *"-p isfeedbank-candidate "* ]]; then touch overwritten; fi
             [[ $CASE != build ]];;
@@ -76,7 +79,7 @@ class Release(TestCase):
                 self.simulate(case)
 
     def test_no_switch(self):
-        for case in ('missing', 'changed', 'build', 'migration'):
+        for case in ('missing', 'changed', 'build', 'migration', 'missing_batch', 'missing_recovery'):
             with self.subTest(case=case):
                 self.simulate(case)
 

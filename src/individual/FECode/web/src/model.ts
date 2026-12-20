@@ -18,8 +18,8 @@ export interface Entry {
   externalId?: string
   line?: number
   publishedAt?: string
-  source?: string
-  rating?: number
+  source?: string | null
+  rating?: number | null
   id: string
   date: string
   text: string

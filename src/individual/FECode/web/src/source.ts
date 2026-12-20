@@ -1,15 +1,13 @@
+import type {
+  BatchReport,
+  BatchStatusDto,
+  Evidence,
+  Job,
+} from '../../../../../docs/packages/contracts/typescript/src/api.ts'
+import { asBatch, checkedStatus, confirmedBatch } from './batch.ts'
 import { sessionFetch } from '../mobile/session.ts'
 import type { Case } from './report.ts'
-import {
-  tones,
-  validatePairs,
-  dateKey,
-  type Dataset,
-  type Entry,
-  type Status,
-  type Pair,
-} from './model.ts'
-import type { Assignment, Fragment } from '../W05/topics.ts'
+import { tones, validatePairs, dateKey, type Dataset, type Entry, type Pair } from './model.ts'
 import week from './week.json'
 
 export const live = location.protocol !== 'file:' && document.documentElement.dataset.source === 'api'
@@ -52,12 +50,13 @@ export function sample(): Dataset {
   )
   return { names: topicNames, entries }
 }
-interface Job {
-  job_id: string
-  review_id: string
-  status: Status
+export class ReviewConflict extends Error {
+  index: number
+  constructor(index: number) {
+    super('В источнике уже есть отзыв с этим external_id и другими данными. Пакет отклонён целиком.')
+    this.index = index
+  }
 }
-export class ReviewConflict extends Error {}
 export async function request<T>(
   path: string,
   signal: AbortSignal,
@@ -73,16 +72,23 @@ export async function request<T>(
       body: JSON.stringify(body),
     }),
   })
-  if (response.status === 409 && path === 'labeling-tasks')
-    throw new ReviewConflict(
-      'В источнике уже есть отзыв с этим external_id и другими данными. Исходная запись сохранена.',
-    )
+  if (path === 'feedback/batches') {
+    if (response.status === 413) throw Error('Файл слишком большой. Разделите его на несколько пакетов.')
+    if (response.status === 422) {
+      const { detail } = await response.json()
+      const issue = Array.isArray(detail) && detail[0]
+      const index = Number(issue?.loc?.[2])
+      if (issue?.type === 'review_conflict' && Number.isInteger(index) && index >= 0)
+        throw new ReviewConflict(index)
+      throw Error('Пакет отклонён. Проверьте поля и идентификаторы отзывов.')
+    }
+    if (response.ok && response.status !== 202) throw Error('Сервер не подтвердил приём пакета.')
+  }
   if (response.status === 409 && path.startsWith('routing/topics/'))
     throw Error('Маршрут уже изменён в другой сессии. Ваши изменения не сохранены.')
   if (!response.ok) throw Error('Ошибка API (' + response.status + '). Проверьте подключение и данные.')
   return response.json()
 }
-const jobPath = (id: string) => 'jobs/' + encodeURIComponent(id) + '/'
 export async function pages<T>(route: string, id: (row: T) => string, signal: AbortSignal) {
   const items: T[] = []
   let last = ''
@@ -120,24 +126,18 @@ export async function fetchDataset(signal: AbortSignal, _retry?: Snapshot): Prom
   })
   return { names: new Map(topics.map((t) => [t.topic_id, t.name])), entries, readAt: Date.now() }
 }
-export async function submit(entry: Entry, signal: AbortSignal) {
-  const job = await request<Job>('labeling-tasks', signal, {
-    review_id: entry.id,
-    text: entry.text,
-    source: entry.source,
-    published_at: entry.publishedAt,
-    rating: entry.rating,
-  })
-  if (job.review_id !== entry.id || job.job_id !== entry.id)
-    throw Error('API вернул другой идентификатор.')
+export async function submitBatch(entries: Entry[], signal: AbortSignal) {
+  const report = await request<BatchReport>('feedback/batches', signal, asBatch(entries))
+  return confirmedBatch(report, entries.length)
 }
-export async function evidence(id: string, signal: AbortSignal) {
-  const path = jobPath(id)
-  const [fragments, assignments] = await Promise.all([
-    request<Fragment[]>(path + 'fragments', signal),
-    request<Assignment[]>(path + 'assignments', signal),
-  ])
-  return { fragments, assignments }
+
+export async function readBatchStatus(id: string, signal: AbortSignal) {
+  const reply = await request<BatchStatusDto>(`review-batches/${encodeURIComponent(id)}`, signal)
+  return checkedStatus(id, reply)
+}
+
+export function evidence(id: string, signal: AbortSignal) {
+  return request<Evidence>(`panel/evidence/${encodeURIComponent(id)}`, signal)
 }
 export function nameOf(names: Map<string, string>, id: string) {
   return names.get(id) ?? 'Тема ' + id

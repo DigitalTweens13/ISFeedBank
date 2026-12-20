@@ -10,7 +10,15 @@ import {
   escalated,
   validateRoute,
 } from '../mobile/flow.ts'
-import { reuseAcceptedIds, prepareBatch, inspectBatch, batchStage } from '../src/batch.ts'
+import {
+  asBatch,
+  confirmedBatch,
+  checkedStatus,
+  pending,
+  prepareBatch,
+  inspectBatch,
+  batchStage,
+} from '../src/batch.ts'
 const owner = { direction: 'cards', owner: 'demo-cards', role: 'product_owner' }
 const head = { ...owner, role: 'head_of_direction' }
 const entries = exampleTickets(Date.parse('2026-12-19T10:00:00Z'))
@@ -127,18 +135,32 @@ test('W06 and M01 keep newer versions and cache only complete detail', async () 
   assert.equal(hasDetail(refreshed[1]), false)
 })
 
-test('W02 correcting a conflict reuses only unchanged accepted automatic IDs', async () => {
-  const auto = { published_at: '2026-12-19T18:00:00Z', rating: 5, text: 'Быстро привезли карту.' }
-  const before = (await prepareBatch({ reviews: [auto, auto, auto, auto] }, false)).entries
-  const next = (
-    await prepareBatch(
-      { reviews: [auto, { ...auto, rating: 3 }, { ...auto, external_id: 'custom' }, auto] },
-      false,
-    )
-  ).entries
-  const fixed = reuseAcceptedIds(next, before.slice(0, 3))
-  assert.notEqual(before[0].id, next[0].id)
-  assert.equal(fixed[0].id, before[0].id)
-  assert.equal(fixed[0].externalId, before[0].externalId)
-  assert.deepEqual(fixed.slice(1), next.slice(1))
+test('W02 retries the same whole package without exposing UI fields', async () => {
+  const row = { published_at: '2026-12-19T18:00:00Z', rating: 5, text: 'Быстро привезли карту.' }
+  const raw = { reviews: [row, { ...row, external_id: 'two' }] }
+  const prepared = await prepareBatch(raw, false)
+  const body = asBatch(prepared.entries)
+  assert.deepEqual(body.reviews[0], {
+    ...row,
+    source: 'file_import',
+    external_id: prepared.entries[0].externalId,
+  })
+  assert.deepEqual(body, asBatch((await prepareBatch(raw, false)).entries))
+  assert.equal(body.reviews[1].external_id, 'two')
+})
+
+test('W02 accepts only complete receipts and the state of this batch', () => {
+  const batch_id = crypto.randomUUID()
+  const receipt = { batch_id, accepted: 2, rejected: 0, markup_queued: true }
+  assert.equal(confirmedBatch(receipt, 2), batch_id)
+  assert.throws(() => confirmedBatch({ ...receipt, accepted: 1, rejected: 1 }, 2))
+  assert.throws(() => confirmedBatch({ ...receipt, batch_id: 'not-an-id' }, 2))
+  const status = { batch_id, state: 'failed', progress: 100 }
+  assert.equal(checkedStatus(batch_id, status).state, 'failed')
+  assert.equal(pending(status), false)
+  assert.equal(pending({ ...status, progress: 80 }), true)
+  assert.throws(() => checkedStatus(crypto.randomUUID(), status))
+  assert.throws(() => checkedStatus(batch_id, { ...status, progress: 101 }))
+  assert.throws(() => checkedStatus(batch_id, { ...status, state: 'unknown' }))
+  assert.throws(() => checkedStatus(batch_id, { ...status, state: 'done', progress: 99 }))
 })

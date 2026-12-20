@@ -6,6 +6,7 @@
 !docs/packages/contracts/pydantic/*.py
 !docs/packages/contracts/events/*.v1.json
 !docs/packages/contracts/openapi/api.v1.yaml
+!docs/packages/contracts/typescript/src/api.ts
 !src/individual/BGCode/case_processing/*.py
 !src/individual/DQCode/DQ_Zatsepina_Sprint3/message_broker/*.py
 !src/individual/DQCode/DQ_Zatsepina_Sprint3/message_broker/core/*.py

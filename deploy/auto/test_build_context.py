@@ -14,6 +14,7 @@ ML = "src/individual/MLCode"
 WEB = "src/individual/FECode/web"
 BE = "src/individual/BECode/BE_Daev_Sprint3"
 
+TYPES = "docs/packages/contracts/typescript/src"
 PRIVATE = [
     "docs/packages/contracts/pydantic/_events_cases_tmp.py",
     ".run/probe.txt", ".runtime/probe.txt", "deploy/.run/probe.json",
@@ -47,6 +48,15 @@ class ArtifactRules(unittest.TestCase):
     def test_classic_builder_has_same_restrictions_as_buildkit(self):
         self.assertEqual((ROOT / ".dockerignore").read_text(),
                          (ROOT / "deploy/Dockerfile.dockerignore").read_text())
+
+    def test_types_only_for_ui(self):
+        exceptions = [line for line in (ROOT / ".dockerignore").read_text().splitlines()
+                      if line.startswith("!docs/packages/contracts/typescript")]
+        self.assertEqual(exceptions, [f"!{TYPES}/api.ts"])
+        ui, runtime = (ROOT / "deploy/Dockerfile").read_text().split("FROM python:", 1)
+        self.assertIn(f"COPY {TYPES}/api.ts /{TYPES}/api.ts", ui)
+        self.assertNotRegex(runtime, r"(?im)^COPY\s+docs/packages/?\s")
+        self.assertNotIn("typescript", runtime)
 
     def test_no_blanket_ml_copy(self):
         dockerfile = (ROOT / "deploy/Dockerfile").read_text()
@@ -87,7 +97,7 @@ class ArtifactRules(unittest.TestCase):
             with tarfile.open(archive) as source:
                 source.extractall(root, filter="data")
             marker = "PRIVATE_" + uuid.uuid4().hex + "=synthetic"
-            for name in PRIVATE + [f"{ML}/ml_worker/probe.json", f"{WEB}/public/probe.json",
+            for name in PRIVATE + [f"{TYPES}/probe.ts", f"{ML}/ml_worker/probe.json", f"{WEB}/public/probe.json",
                                    f"{BE}/review_api/probe.csv", f"{ML}/verification/local_runs/probe.py"]:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -108,6 +118,7 @@ class ArtifactRules(unittest.TestCase):
                         self.assert_clean(stream, marker.encode(), path)
             self.assertTrue((context / ML / "review_topics/catalog_v1.json").is_file())
             self.assertFalse((context / ML / "verification").exists())
+            self.assertEqual([p.name for p in (context / TYPES).iterdir()], ["api.ts"])
 
             project = "isfeed-test-" + uuid.uuid4().hex
             api, worker = f"{project}-api", f"{project}-worker"
@@ -141,6 +152,7 @@ class ArtifactRules(unittest.TestCase):
             for name in layers:
                 with tarfile.open(fileobj=images.extractfile(name), mode="r|*") as layer:
                     for member in layer:
+                        self.assertNotIn("packages/contracts/typescript/", member.name)
                         if member.isfile() and member.size >= len(marker):
                             with layer.extractfile(member) as stream:
                                 self.assert_clean(stream, marker.encode(), member.name)
@@ -151,7 +163,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from app.site import panel
 from review_api.store import Store
-assert Path('review_api/migrations/004_assignment_recovery.sql').is_file()
+assert not Path('packages/contracts/typescript').exists()
+for migration in ('004_assignment_recovery', '004_review_batch_items', '005_case_event_failures'):
+    assert Path('review_api/migrations', migration + '.sql').is_file()
 with TestClient(panel(Store('/tmp/check.sqlite'))) as client:
     client.get('/panel/').raise_for_status()
     client.get('/panel/mobile/').raise_for_status()
@@ -166,5 +180,5 @@ from ml_worker.models import Models
 from message_broker.project_contracts import SchemaValidation
 for queue in ('reviews.labeling', 'cases.events'):
     SchemaValidation(queue)
-assert not Path('verification').exists()
+assert not Path('verification').exists() and not Path('packages').exists()
 """

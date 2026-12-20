@@ -1,5 +1,6 @@
 import { useRef, useState, useLayoutEffect } from 'react'
 import { directionIds, directions, type Direction, type Role } from '../mobile/flow.ts'
+import { rememberBatch } from './batch.ts'
 import { live } from './source.ts'
 import { Icon, useDisclosure } from './ui.tsx'
 export type Session = { role: Role | 'cx_analyst' | 'admin'; direction: Direction }
@@ -68,7 +69,7 @@ export function Account({
     </details>
   )
 }
-// The tab remembers the demonstration profile only. Never persist reviews or drafts.
+// Reload uses a demonstration profile. Never persist tokens, reviews or drafts.
 export function restoredProfile(): Session | null {
   if (
     !live ||
@@ -89,6 +90,7 @@ export function restoredProfile(): Session | null {
 }
 export function rememberProfile(profile: Session | null) {
   if (!live) return
+  if (profile?.role !== 'cx_analyst') rememberBatch('')
   try {
     if (profile) sessionStorage.setItem('isfeed.profile', JSON.stringify(profile))
     else sessionStorage.removeItem('isfeed.profile')
