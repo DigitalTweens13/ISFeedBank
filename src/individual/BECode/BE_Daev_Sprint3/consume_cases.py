@@ -1,6 +1,7 @@
 """One local BG batch. Use the same ISFEED_DB as the API and dispatcher."""
 
 import argparse
+import logging
 
 from app.workflow import monitor
 from case_processing import InvalidEventError
@@ -33,6 +34,16 @@ def consume_one(channel, validation, store, notifications):
     return delivery, result
 
 
+def consume_batch(channel, validation, store, notifications):
+    for _ in range(100):
+        try:
+            if consume_one(channel, validation, store, notifications) is None:
+                break
+        except (InvalidEventError, MessageValidationError) as exc:
+            # Already rejected without requeue. Validation errors may contain the payload.
+            logging.warning("Rejected cases.events delivery (%s)", type(exc).__name__)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recover-only", action="store_true", help="Run one DB and SLA sweep without AMQP")
@@ -48,9 +59,7 @@ def main():
     try:
         broker.setup()
         channel = broker.connect("background_worker").channel()
-        for _ in range(100):
-            if consume_one(channel, validation, store, notifications) is None:
-                break
+        consume_batch(channel, validation, store, notifications)
         monitor(store, notifications)
         print("Assigned:", len(notifications.sent), "(local notifications only)")
     finally:

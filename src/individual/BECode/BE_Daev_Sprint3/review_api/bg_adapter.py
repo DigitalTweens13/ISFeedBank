@@ -1,5 +1,6 @@
 """One BG assignment policy for AMQP deliveries and durable case reconciliation."""
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import logging
 import os
 from uuid import UUID
@@ -66,11 +67,20 @@ def handle_registered(store: Store, event: dict, notifications):
         raise InvalidEventError("Invalid registered assignment") from exc
 
 
+@lru_cache(maxsize=1)
+def _attempt_limit(raw):
+    try:
+        attempts = int(raw)
+    except ValueError:
+        attempts = 0
+    if attempts > 0:
+        return attempts
+    logger.error("Invalid ASSIGNMENT_MAX_ATTEMPTS, using 3 attempts")
+    return 3
+
+
 def assignment_attempts():
-    attempts = int(os.environ.get("ASSIGNMENT_MAX_ATTEMPTS", "3"))
-    if attempts < 1:
-        raise ValueError("ASSIGNMENT_MAX_ATTEMPTS must be positive")
-    return attempts
+    return _attempt_limit(os.environ.get("ASSIGNMENT_MAX_ATTEMPTS", "3"))
 
 
 def recover_assignments(store: Store, notifications, *, clock=None, limit=100, max_attempts=None):

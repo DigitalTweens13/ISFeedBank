@@ -1,7 +1,7 @@
 import logging
 from threading import Event
 from case_processing.memory import RecordingNotifyPort
-from consume_cases import consume_one
+from consume_cases import consume_batch
 from review_api.outbox import dispatch
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
 from message_broker.rabbitmq import build_rabbit_broker
@@ -46,10 +46,7 @@ def pipeline(store, stop: Event):
             # Renew idle producer connections periodically.
             for _ in range(20):
                 dispatch(store, lambda body: producer.basic_publish('reviews.labeling',body))
-                notifications = RecordingNotifyPort()
-                for _ in range(100):
-                    if consume_one(consumer,validation,store,notifications) is None:
-                        break
+                consume_batch(consumer, validation, store, RecordingNotifyPort())
                 drain_failures(failures,store,resumed)
                 if stop.wait(1):
                     return

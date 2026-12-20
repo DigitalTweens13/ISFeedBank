@@ -17,7 +17,7 @@ from message_broker.core import MessageValidationError
 from message_broker.project_contracts import SchemaValidation, configure_project_contracts
 from app.site import panel
 from app.workflow import monitor
-from consume_cases import consume_one
+from consume_cases import consume_batch, consume_one
 from review_api.bg_adapter import handle_registered, recover_assignments
 from review_api.contracts import Assignment, Fragment, RouteSettings
 from review_api.import_csv import import_csv
@@ -178,6 +178,56 @@ class AssignmentRecovery(unittest.TestCase):
         self.assertEqual(self.store.pending_case_events(case.review_id), [e])
         self.assertIsNone(handle_registered(self.store, e, self.sink))
         self.assertEqual(len(self.sink.sent), 1)
+
+    def test_invalid_delivery_is_redacted_and_does_not_block_next(self):
+        e = self.event()
+        channel = Mock()
+        invalid = dict(e, event_type="private-synthetic-marker")
+        channel.basic_get.side_effect = [
+            SimpleNamespace(body=body, message=SimpleNamespace(body=body), delivery_tag=tag)
+            for tag, body in enumerate((invalid, e), 1)
+        ] + [None]
+        with self.assertLogs(level="WARNING") as logs:
+            consume_batch(channel, SchemaValidation("cases.events"), self.store, self.sink)
+        self.assertNotIn("private-synthetic-marker", str(logs.output))
+        channel.basic_nack.assert_called_once_with(1, requeue=False)
+        channel.basic_ack.assert_called_once_with(2)
+        self.assertEqual(len(self.sink.sent), 1)
+
+    def test_bad_limit_configuration_does_not_disable_recovery(self):
+        for value in ("0", "invalid"):
+            self.register()
+            with patch.dict("os.environ", ASSIGNMENT_MAX_ATTEMPTS=value), self.assertLogs(level="ERROR"):
+                self.assertEqual(recover_assignments(self.store, self.sink), 1)
+
+    def test_recovered_case_is_actionable_by_original_owner(self):
+        d, = self.register(key="csv-owner")
+        self.store.set_owner("cards", "replacement")
+        monitor(Store(self.store.path), self.sink)
+        role = dict(role="product_owner", direction="cards", owner="demo-cards")
+        grant = self.client.post("/api/v1/demo/session", json=role).raise_for_status().json()
+        headers = {"Authorization": "Bearer " + grant["access_token"]}
+        path = "/api/v1/cases/" + d.case_id
+        detail = self.client.get(path, headers=headers).raise_for_status().json()
+        self.assertEqual(detail["owner_id"], role["owner"])
+        cmd = dict(role, expected_version=detail["version"], to_status="in_progress")
+        result = self.client.patch(path + "/status", headers=headers, json=cmd).raise_for_status().json()
+        self.assertTrue(result["first_reaction_at"])
+        self.assertEqual(self.client.patch(path + "/status", headers=headers, json=cmd).status_code, 409)
+        monitor(self.store, self.sink, clock=self.later + timedelta(days=2))
+        case = self.store.get_case(d.case_id)
+        self.assertEqual((case.status, case.escalated_at, case.version), ("in_progress", None, 3))
+
+    def test_transient_integrity_error_respects_backoff(self):
+        d, = self.register()
+        with patch.object(self.store, "assign_case", side_effect=sqlite3.IntegrityError()), self.assertLogs():
+            self.assertEqual(recover_assignments(self.store, self.sink, clock=self.later), 0)
+        fresh = Store(self.store.path)
+        self.assertEqual(recover_assignments(fresh, self.sink, clock=self.later + timedelta(seconds=29)), 0)
+        self.assertEqual(recover_assignments(fresh, self.sink, clock=self.later + timedelta(seconds=30)), 1)
+        self.assertEqual(fresh.get_case(d.case_id).version, 2)
+        with fresh.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM assignment_failure").fetchone()[0], 0)
 
     def test_terminal_suppressed_and_inactive(self):
         closed, rejected, suppressed = [self.event() for _ in range(3)]
