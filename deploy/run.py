@@ -15,7 +15,8 @@ import uvicorn
 
 from app.site import panel
 from app.pipeline import pipeline
-from app.workflow import escalate
+from app.workflow import monitor
+from case_processing.memory import RecordingNotifyPort
 from review_api.store import default_store
 
 logging.getLogger("pika").setLevel(logging.WARNING)
@@ -69,7 +70,7 @@ def start():
             loop.start()
             while not stop.wait(1):
                 try:
-                    escalate(store)
+                    monitor(store, RecordingNotifyPort())
                 except Exception:
                     logging.exception("Ошибка проверки срока реакции")
                 if worker.poll() is not None or not loop.is_alive() or children[0].poll() is not None:

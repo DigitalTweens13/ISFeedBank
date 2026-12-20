@@ -12,7 +12,8 @@ from review_api.store import default_store
 from review_api.outbox import LabelingInput, enqueue
 from app.pipeline import pipeline
 from app.site import panel
-from app.workflow import escalate
+from app.workflow import monitor
+from case_processing.memory import RecordingNotifyPort
 
 
 def seed_example(store):
@@ -56,7 +57,7 @@ def main():
     def deadlines():
         while not stop.is_set():
             try:
-                escalate(store)
+                monitor(store, RecordingNotifyPort())
             except Exception:
                 logging.exception('Ошибка проверки сроков')
             stop.wait(5)

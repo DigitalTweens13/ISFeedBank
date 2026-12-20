@@ -5,7 +5,10 @@ import os
 import psycopg
 from fastapi.testclient import TestClient
 from app.site import panel
+from app.workflow import monitor
+from case_processing.memory import RecordingNotifyPort
 from da_storage import DashboardCache
+from review_api.bg_adapter import handle_registered
 from review_api.postgres import PostgresStore
 from tests.test_api import complete, session_headers
 
@@ -49,11 +52,35 @@ def run():
         assert c.put(topics+'/102',headers=admin,json=data).status_code==200
         assert c.put(topics+'/102',headers=admin,json=data).status_code==409
         assert store.da.sla_hours('102')==6
+        _, manual = complete(c, [('102', 'Не работает карта')], rest=True)
+        manual_id = manual['routing'][0]['case_id']
+        job, lost = complete(c, [('102', 'Не выдали карту')])
+        event, = c.get(job+'/case-events').json()
+        assert store.mark_case_published(lost['review_id'], event['case_id'])
     restarted = PostgresStore(url,redis)
     assert restarted.get_case(key).version==3
     assert restarted.get_case(key).target_owner_id==item['target_owner_id']
     assert restarted.get_case(key).reaction_hours==24
     assert next(t for t in restarted.list_routes() if t.topic_id=='102').owner_id=='owner-next'
+    restarted.set_owner('cards', 'another-owner')
+    sink = RecordingNotifyPort()
+    registered = restarted.get_case(event['case_id'])
+    clock = registered.created_at + timedelta(minutes=1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        recovery = pool.submit(monitor, restarted, sink, clock)
+        delivery = pool.submit(handle_registered, store, event, sink)
+        recovery.result()
+        delivery.result()
+    assert len(sink.sent) == 2
+    for case_id in (manual_id, event['case_id']):
+        case = restarted.get_case(case_id)
+        assert case.owner_id == 'owner-next' and case.version == len(case.history) == 2
+        assert case.due_at == case.created_at + timedelta(hours=6)
+    monitor(restarted, sink, registered.created_at + timedelta(hours=7))
+    assert restarted.get_case(manual_id).status == 'escalated'
+    assert restarted.get_case(event['case_id']).status == 'escalated'
+    assert restarted.get_case(key).status == 'in_progress'
+    assert len(sink.sent) == 2
     from app.serve import prepare_dataset
     try:
         prepare_dataset(restarted, 'example', True)

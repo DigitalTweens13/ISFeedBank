@@ -22,7 +22,7 @@ class CaseInfo:
     """Минимум данных об обращении, нужный для расчёта срока и выбора владельца."""
 
     case_id: UUID
-    review_id: UUID
+    review_id: UUID | str  # REST/CSV permit external keys. AMQP still requires UUID.
     created_at: datetime
     severity: Severity | None
     direction: str | None

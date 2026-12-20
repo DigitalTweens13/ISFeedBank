@@ -36,6 +36,16 @@ def overdue(row, now):
             and not row['escalated_at'] and datetime.fromisoformat(row['due_at']) < now)
 
 
+def monitor(store, notifications, clock=None):
+    """Run on startup and each deadline tick, independently of RabbitMQ."""
+    from review_api.bg_adapter import recover_assignments
+    try:
+        recover_assignments(store, notifications, clock=clock)
+    finally:
+        # A failed assignment must not suspend monitoring of other cases.
+        escalate(store, clock)
+
+
 def escalate(store, clock=None):
     with store.transaction(write=True) as db:
         now = clock or datetime.now(timezone.utc)

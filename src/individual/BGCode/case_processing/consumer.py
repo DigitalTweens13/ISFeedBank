@@ -57,6 +57,10 @@ class CaseEventConsumer:
             severity=event.severity,
             direction=event.direction,
         )
+        return self.assign_registered(case)
+
+    def assign_registered(self, case: CaseInfo) -> ProcessingResult | None:
+        """Общий путь назначения для события и сверки зарегистрированных обращений."""
         sla = self._sla.calculate(case)
         owner_id = self._owners.choose(self._repository.owner_candidates(case.direction))
         if not self._repository.assign(str(case.case_id), owner_id, sla.due_at):

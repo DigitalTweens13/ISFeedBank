@@ -19,7 +19,13 @@ class Conflict(Exception):
     pass
 
 
+class InvalidAssignment(ValueError):
+    """The registered snapshot cannot be used for assignment."""
+
+
 class Store:
+    assignment_errors = (sqlite3.IntegrityError, Conflict)
+
     def __init__(self, path: str | Path):
         self.path = path
         with closing(self.connect()) as db:
@@ -118,6 +124,15 @@ class Store:
             if db.execute("PRAGMA user_version").fetchone()[0] == 1:
                 routing.initialize(db)
                 db.execute("PRAGMA user_version = 2")
+            if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+                db.execute("""CREATE INDEX IF NOT EXISTS unassigned ON feedback_case(created_at, case_id)
+                              WHERE status='new' AND owner_id IS NULL AND due_at IS NULL""")
+                db.execute("""CREATE TABLE assignment_failure (
+                    case_id TEXT PRIMARY KEY REFERENCES feedback_case(case_id),
+                    attempts INTEGER NOT NULL CHECK (attempts > 0),
+                    reason TEXT NOT NULL, failed_at TEXT NOT NULL, retry_at TEXT
+                )""")
+                db.execute("PRAGMA user_version = 3")
             db.commit()
 
     def connect(self):
@@ -477,21 +492,63 @@ class Store:
             return CaseDetail(**row, history=[dict(e) for e in history], review_text=review.text, fragment_ids=[x[0] for x in links],
                               complaint_ids=sorted({x[1] for x in links if x[1] is not None}))
 
+    def pending_assignments(self, now, grace, limit):
+        # REST and CSV lack a case_outbox row. Give the normal AMQP path a head start,
+        # but neither a publisher confirm nor a missing event proves assignment.
+        with self.transaction() as db:
+            return db.execute("""
+                SELECT c.* FROM feedback_case c
+                LEFT JOIN case_outbox o ON o.case_id=c.case_id
+                LEFT JOIN assignment_failure f ON f.case_id=c.case_id
+                WHERE c.status='new' AND c.owner_id IS NULL AND c.due_at IS NULL
+                  AND c.first_reaction_at IS NULL AND c.escalated_at IS NULL AND c.closed_at IS NULL
+                  AND (o.case_id IS NULL OR (o.suppressed=0 AND c.created_at<=?))
+                  AND (f.case_id IS NULL OR f.retry_at<=?)
+                ORDER BY c.created_at,c.case_id LIMIT ?
+            """, ((now - grace).isoformat(), now.isoformat(), limit)).fetchall()
+
+    def assignment_failed(self, case_id, reason, now, max_attempts):
+        with self.transaction(write=True) as db:
+            # Another consumer may have succeeded since the failed transaction.
+            row = db.execute("""
+                SELECT f.attempts FROM feedback_case c LEFT JOIN assignment_failure f USING(case_id)
+                WHERE c.case_id=? AND c.status='new' AND c.owner_id IS NULL
+                  AND (f.case_id IS NULL OR f.retry_at<=?)
+            """, (case_id, now.isoformat())).fetchone()
+            if row is None:
+                return
+            attempts = (row["attempts"] or 0) + 1
+            retry = now + timedelta(seconds=30) if attempts < max_attempts else None
+            db.execute("""
+                INSERT INTO assignment_failure(case_id,attempts,reason,failed_at,retry_at) VALUES(?,?,?,?,?)
+                ON CONFLICT(case_id) DO UPDATE SET attempts=excluded.attempts, reason=excluded.reason,
+                    failed_at=excluded.failed_at, retry_at=excluded.retry_at
+            """, (case_id, attempts, reason, now.isoformat(), retry and retry.isoformat()))
+            return attempts
+
     def assign_case(self, case_id, owner_id, due_at):
         with self.transaction(write=True) as db:
             row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
             if not row:
                 raise ValueError("Unknown case")
-            if row["owner_id"] is not None:
+            if (row["owner_id"] is not None or row["status"] != "new" or row["due_at"] is not None
+                    or row["first_reaction_at"] or row["closed_at"] or row["escalated_at"]):
                 return False
+            if db.execute("SELECT 1 FROM case_outbox WHERE case_id=? AND suppressed=1", (case_id,)).fetchone():
+                return False
+            if not db.execute("SELECT 1 FROM product_owner WHERE owner_id=?", (row["target_owner_id"],)).fetchone():
+                raise InvalidAssignment("Missing registered owner")
+            if not db.execute("SELECT 1 FROM product_direction WHERE direction=?", (row["direction"],)).fetchone():
+                raise InvalidAssignment("Missing registered direction")
             expected = datetime.fromisoformat(row["created_at"]) + timedelta(hours=row["reaction_hours"])
             if owner_id != row["target_owner_id"] or due_at != expected:
-                raise ValueError("Assignment differs from registered owner or SLA")
+                raise InvalidAssignment("Assignment differs from registered owner or SLA")
             db.execute("""
                 UPDATE feedback_case SET owner_id=?, due_at=?, version=version+1 WHERE case_id=?
             """, (owner_id, due_at.isoformat(), case_id))
             db.execute("""INSERT INTO case_history VALUES(?, ?, ?, 'new', 'new', 'Система', ?)""",
                        (case_id,row["version"]+1,datetime.now(timezone.utc).isoformat(),"Назначен владелец " + owner_id))
+            db.execute("DELETE FROM assignment_failure WHERE case_id=?", (case_id,))
             return True
 
     def unrouted(self, start, end, topic, limit, offset):
