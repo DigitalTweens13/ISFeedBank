@@ -23,6 +23,7 @@ logging.getLogger("pika").setLevel(logging.WARNING)
 
 
 def start():
+    logging.basicConfig()
     lock=Path('.run/instance.lock').open('a')
     try:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

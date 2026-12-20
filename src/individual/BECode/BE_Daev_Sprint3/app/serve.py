@@ -46,6 +46,7 @@ def prepare_dataset(store, initial, shared):
 
 
 def main():
+    logging.basicConfig()
     store = default_store()
     initial = os.environ.get('INITIAL_DATA', 'empty')
     if initial not in ('example', 'empty'):

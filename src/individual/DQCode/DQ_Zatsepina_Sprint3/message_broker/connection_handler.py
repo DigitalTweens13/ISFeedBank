@@ -214,7 +214,7 @@ class AckAfterProcessing(AcknowledgementStrategy):
         channel.basic_nack(delivery.delivery_tag, requeue=requeue)
         logger.warning(
             "Ошибка обработки %s (попытка %d/%d): %s — %s",
-            delivery.message.message_id, attempts, self._max_attempts, error,
+            delivery.message.log_id, attempts, self._max_attempts, type(error).__name__,
             "возврат в очередь" if requeue else "в dead letter",
         )
 
@@ -227,7 +227,7 @@ class AutoAck(AcknowledgementStrategy):
         channel.basic_ack(delivery.delivery_tag)
 
     def on_failed(self, channel: "AmqpChannel", delivery: Delivery, error: Exception) -> None:
-        logger.error("Сообщение %s потеряно (auto-ack): %s", delivery.message.message_id, error)
+        logger.error("Сообщение %s потеряно (auto-ack): %s", delivery.message.log_id, type(error).__name__)
 
 
 class ManualAck(AcknowledgementStrategy):
@@ -235,7 +235,7 @@ class ManualAck(AcknowledgementStrategy):
     Неподтверждённые сообщения возвращаются в очередь при закрытии канала."""
 
     def on_failed(self, channel: "AmqpChannel", delivery: Delivery, error: Exception) -> None:
-        logger.error("Ошибка обработки %s (ручное подтверждение): %s", delivery.message.message_id, error)
+        logger.error("Ошибка обработки %s (ручное подтверждение): %s", delivery.message.log_id, type(error).__name__)
 
 
 # --------------------------------------------------------------------------

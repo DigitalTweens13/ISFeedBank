@@ -95,12 +95,18 @@ def run():
         raw.basic_publish(exchange='', routing_key=DLQ, mandatory=True, body=b'{"private-marker":')
         dead_letter(events[1])
         assert next(q.ready for q in broker.stats() if q.name == DLQ) == 2
-        # Run the production pipeline without the scheduler, so DB reconciliation
-        # cannot accidentally make this test pass.
-        env = dict(os.environ, ISFEED_STORAGE='postgres', DATABASE_URL=os.environ['PANEL_TEST_DATABASE_URL'])
-        code = ('from app.pipeline import pipeline; from threading import Event; '
-                'from review_api.store import default_store; pipeline(default_store(), Event())')
-        child = subprocess.Popen([sys.executable, '-c', code], env=env)
+        # Keep the actual scheduler and pipeline. Bind Uvicorn only on a spare
+        # loopback port and prove from the audit trail which path won.
+        env = dict(os.environ, ISFEED_STORAGE='postgres', DATABASE_URL=os.environ['PANEL_TEST_DATABASE_URL'],
+                   INITIAL_DATA='empty', SHARED_DEMO='0')
+        code = """
+import uvicorn
+from app.serve import main
+run = uvicorn.run
+uvicorn.run = lambda app, **kw: run(app, **(kw | {"host": "127.0.0.1", "port": 0}))
+main()
+"""
+        child = subprocess.Popen([sys.executable, '-c', code], env=env, stderr=subprocess.PIPE, text=True)
         try:
             for _ in range(100):
                 if child.poll() is not None:
@@ -113,7 +119,10 @@ def run():
                 raise TimeoutError('Pipeline did not drain DLQ')
         finally:
             child.terminate()
-            child.wait(timeout=10)
+            _, audit = child.communicate(timeout=15)
+        assert "private-marker" not in audit
+        assert any("queue=cases.events.dlq" in line and second.case_id in line and "result=assigned" in line
+                   for line in audit.splitlines()), "DLQ assignment was not confirmed by app.serve"
         assert second.version == len(second.history) == 2
         assert second.owner_id == second.target_owner_id
         assert second.due_at == second.created_at + timedelta(hours=second.reaction_hours)

@@ -62,8 +62,11 @@ def ts_models(schemas, aliases):
 def outputs():
     api = yaml.safe_load(OPENAPI.read_bytes())["components"]["schemas"]
     events = {}
+    broker = ROOT / "src/individual/DQCode/DQ_Zatsepina_Sprint3/message_broker/schemas"
     for path in sorted((PACKAGE / "events").glob("*.v1.json")):
-        schema = json.loads(path.read_bytes())
+        content = path.read_bytes()
+        yield broker / path.name, content
+        schema = json.loads(content)
         events[schema["title"]] = schema
     yield BE / OPENAPI.name, OPENAPI.read_bytes()
     for name, schemas, aliases in [

@@ -339,12 +339,13 @@ def test_malformed_body_and_bad_amqp_clock_still_have_delivery_tags(broker, serv
     from message_broker.project_contracts import SchemaValidation
     raw = broker.connect(LABELING_WORKER).raw.channel()
     raw.basic_publish(exchange="", routing_key="cases.events.dlq", body=b"private-marker",
-                      properties=BasicProperties(timestamp=2**63 - 1))
+                      properties=BasicProperties(timestamp=2**63 - 1, message_id="private-marker"))
     channel = broker.connect(BACKGROUND_WORKER).channel()
     delivery = channel.basic_get("cases.events.dlq")
     with pytest.raises(MessageValidationError) as error:
         SchemaValidation("cases.events").validate(delivery.message)
     assert "private-marker" not in str(error.value) + repr(delivery.body)
+    assert delivery.message.log_id == "-" and delivery.message.message_id == "private-marker"
     channel.basic_ack(delivery.delivery_tag)
     assert server.messages("cases.events.dlq") == channel.unacked_count == 0
 
