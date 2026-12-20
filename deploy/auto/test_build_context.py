@@ -54,7 +54,7 @@ class ArtifactRules(unittest.TestCase):
                       if line.startswith("!docs/packages/contracts/typescript")]
         self.assertEqual(exceptions, [f"!{TYPES}/api.ts"])
         ui, runtime = (ROOT / "deploy/Dockerfile").read_text().split("FROM python:", 1)
-        self.assertIn(f"COPY {TYPES}/api.ts /{TYPES}/api.ts", ui)
+        self.assertIn(f"COPY {TYPES} /{TYPES}", ui)
         self.assertNotRegex(runtime, r"(?im)^COPY\s+docs/packages/?\s")
         self.assertNotIn("typescript", runtime)
 

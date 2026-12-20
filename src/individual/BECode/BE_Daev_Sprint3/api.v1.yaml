@@ -477,7 +477,12 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Job'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
         '422': {$ref: '#/components/responses/Backend422'}
+      security:
+      - HTTPBearer: []
+      x-roles: [cx_analyst]
       x-availability: internal
       x-gateway: false
   /labeling-tasks:
@@ -497,9 +502,14 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Job'}
         '409': {$ref: '#/components/responses/Backend409'}
+        '401': {$ref: '#/components/responses/Backend401'}
+        '403': {$ref: '#/components/responses/Backend403'}
         '422': {$ref: '#/components/responses/Backend422'}
-      x-availability: mvp
-      x-gateway: true
+      security:
+      - HTTPBearer: []
+      x-roles: [cx_analyst]
+      x-availability: internal
+      x-gateway: false
   /jobs:
     get:
       tags: [Jobs]
@@ -621,8 +631,8 @@ paths:
         '404': {$ref: '#/components/responses/Backend404'}
         '409': {$ref: '#/components/responses/Backend409'}
         '422': {$ref: '#/components/responses/Backend422'}
-      x-availability: mvp
-      x-gateway: true
+      x-availability: internal
+      x-gateway: false
   /jobs/{job_id}/assignments:
     put:
       tags: [ML]
@@ -671,8 +681,8 @@ paths:
         '404': {$ref: '#/components/responses/Backend404'}
         '409': {$ref: '#/components/responses/Backend409'}
         '422': {$ref: '#/components/responses/Backend422'}
-      x-availability: mvp
-      x-gateway: true
+      x-availability: internal
+      x-gateway: false
   /jobs/{job_id}/failure:
     put:
       tags: [Jobs]

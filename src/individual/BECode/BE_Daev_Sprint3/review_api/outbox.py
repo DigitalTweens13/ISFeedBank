@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import Literal
 from .contracts import Review
 from .privacy import ProtectedText
@@ -16,6 +16,13 @@ class LabelingInput(BaseModel):
     published_at: datetime
     batch_id: UUID | None = None
 
+    @field_validator("text")
+    @classmethod
+    def reject_nul(cls, value):
+        if "\x00" in value:
+            raise ValueError("invalid review text")
+        return value
+
     def event(self):
         if self.published_at.utcoffset() is None:
             raise ValueError("published_at must include timezone")
@@ -25,10 +32,10 @@ class LabelingInput(BaseModel):
 
 def enqueue(store, item):
     with store.transaction(write=True) as db:
-        return stage(store, db, item)
+        return enqueue_in_transaction(store, db, item)
 
 
-def stage(store, db, item):
+def enqueue_in_transaction(store, db, item):
     event = item.event()
     review = Review(review_id=str(item.review_id), text=item.text, rating=item.rating, published_at=item.published_at)
     inserted = store.insert(db, review, source=item.source)
@@ -39,8 +46,8 @@ def stage(store, db, item):
             raise Conflict("review_id already has different data")
     payload = json.dumps(event, ensure_ascii=False, sort_keys=True)
     row = db.execute("SELECT payload FROM labeling_outbox WHERE review_id=?", (review.review_id,)).fetchone()
-    # A review shared by uploads keeps its original task and batch reference.
-    if row and (json.loads(row[0]) | {"batch_id": None}) != (event | {"batch_id": None}):
+    # A review can belong to several uploads. Its first delivery keeps its original batch.
+    if row and (json.loads(row[0]) | {'batch_id': None}) != (event | {'batch_id': None}):
         from .store import Conflict
         raise Conflict("review_id already has different event")
     if not row:
@@ -49,6 +56,7 @@ def stage(store, db, item):
             # This review may have completed through REST before AMQP was requested.
             store.stage_case_events(db, review.review_id)
     return store.job(store.row(db, review.review_id))
+
 
 def dispatch(store, publish, limit=100):
     # One dispatcher only. Crash after publish before marking sent can duplicate delivery.

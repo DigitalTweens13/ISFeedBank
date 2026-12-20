@@ -31,11 +31,21 @@ const assert = require("node:assert/strict");
       await p.getByText("Отправить на разметку", { exact: true }).click();
       return response;
     }
+    async function checkStatus(label, progress) {
+      await p.getByRole("status").filter({ hasText: label }).waitFor();
+      await p.getByText("Обработано " + progress + "%").waitFor();
+    }
     const saved = await upload();
     assert.equal(saved.status(), 202);
     const batch = (await saved.json()).batch_id;
     const original = saved.request().postDataJSON().reviews[0];
-    await p.getByText(/В очереди · Обработано 0%/).waitFor();
+    assert.ok(original.external_id);
+    assert.deepEqual(original, {
+      ...row,
+      source: "file_import",
+      external_id: original.external_id,
+    });
+    await checkStatus("В очереди", 0);
     assert.equal(
       await p.evaluate(() => sessionStorage.getItem("isfeed.batch")),
       batch,
@@ -51,10 +61,24 @@ const assert = require("node:assert/strict");
     assert.equal(failure.status(), 200);
     await p.reload();
     await p.getByText("Пакет " + batch).waitFor();
-    await p.getByText(/Ошибка обработки · Обработано 100%/).waitFor();
+    await checkStatus("Ошибка обработки", 100);
     assert.equal(await p.getByText(/Обработка завершена/).count(), 0);
-    assert.equal((await (await upload()).json()).batch_id, batch);
-    await p.getByText(/Ошибка обработки · Обработано 100%/).waitFor();
+    // A partial failure must keep polling until all remaining rows finish.
+    await p.route(
+      api + "review-batches/" + batch,
+      (route) =>
+        route.fulfill({
+          json: { batch_id: batch, state: "failed", progress: 80 },
+        }),
+      { times: 1 },
+    );
+    await p.getByRole("button", { name: "Обновить статус" }).click();
+    await checkStatus("Ошибка обработки", 80);
+    await checkStatus("Ошибка обработки", 100);
+    const repeated = await upload();
+    assert.deepEqual(repeated.request().postDataJSON(), { reviews: [original] });
+    assert.equal((await repeated.json()).batch_id, batch);
+    await checkStatus("Ошибка обработки", 100);
     const conflict = await upload([{ ...original, rating: 1 }, original]);
     // The local parser rejects duplicate IDs, retaining the first line for server validation.
     assert.equal(conflict.status(), 422);
@@ -62,7 +86,7 @@ const assert = require("node:assert/strict");
     await p.getByText("Пропустить строку 1", { exact: true }).click();
     await p.getByText("Нет записей для отправки.").waitFor();
     assert.equal((await (await upload()).json()).batch_id, batch);
-    await p.getByText(/Ошибка обработки · Обработано 100%/).waitFor();
+    await checkStatus("Ошибка обработки", 100);
     await p.locator("summary.account").click();
     await p.locator("button.signOut").click();
     await p.locator(".bankSignIn").waitFor();

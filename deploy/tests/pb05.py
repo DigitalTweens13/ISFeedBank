@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 from app.site import panel
+from tests.test_api import session_headers
 from e2e import browser, isolated_site
 
 
@@ -25,6 +26,7 @@ def seed(c,key,day,second):
 
 with isolated_site() as (store, _, _):
     with TestClient(panel(store)) as c:
+        c.headers.update(session_headers(c, "cx_analyst"))
         seed(c,'a1',9,None)
         seed(c,'a2',10,('Банкомат не выдал наличные.','104'))
         seed(c,'b1',11,None)

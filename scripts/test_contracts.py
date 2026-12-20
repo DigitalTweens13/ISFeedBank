@@ -242,9 +242,9 @@ def test_exchanges(published, store):
         review = dict(review_id=str(uuid4()), text="Карта заблокирована", rating=1,
                       published_at="2026-12-01T10:00:00Z")
         task = review | {"source": "file_import"}
-        call("post", "/labeling-tasks", 422, body={})
-        job = call("post", "/labeling-tasks", 202, body=task)
-        call("post", "/labeling-tasks", 409, body=task | {"rating": 2})
+        call("post", "/labeling-tasks", 422, role=analyst, body={})
+        job = call("post", "/labeling-tasks", 202, role=analyst, body=task)
+        call("post", "/labeling-tasks", 409, role=analyst, body=task | {"rating": 2})
         assert job["status"] == "queued"
         events = []
         assert dispatch(store, events.append) == 1
@@ -295,7 +295,7 @@ def test_exchanges(published, store):
         params["job_id"] = "missing"
         call("get", path, 404)
         params["job_id"] = "test-rest"
-        call("post", "/reviews", 202, body=review | {"review_id": params["job_id"]})
+        call("post", "/reviews", 202, role=analyst, body=review | {"review_id": params["job_id"]})
         call("put", path + "/failure", body={"error": "test"})
         batch = {"reviews": [{"text": "Отзыв из файла", "rating": 2,
                               "published_at": review["published_at"], "external_id": "sample"}]}

@@ -13,17 +13,19 @@ const fs = require("node:fs");
     reducedMotion: "reduce",
   });
   p.setDefaultTimeout(7500);
+  const { prepareBatch } = await import("../../src/individual/FECode/web/src/batch.ts");
   let tasks = [];
   const errors = [];
   p.on("response", (r) => {
     if (r.url() === origin + "/api/v1/feedback/batches") {
       tasks.push(
-        r.json().then((body) => {
+        r.json().then(async (body) => {
           assert.equal(r.status(), 202);
-          const { reviews } = r.request().postDataJSON();
-          assert.equal(body.accepted, reviews.length);
+          const upload = r.request().postDataJSON();
+          assert.equal(body.accepted, upload.reviews.length);
           assert.equal(body.rejected, 0);
-          return { reviews, id: body.batch_id };
+          const { entries } = await prepareBatch(upload, false);
+          return { batch: body.batch_id, ids: entries.map((entry) => entry.id) };
         }),
       );
     }
@@ -48,17 +50,10 @@ const fs = require("node:fs");
         .getByText(new RegExp("Готово " + count + " из " + count + "$"))
         .waitFor({ timeout: 110000 });
       assert.equal(tasks.length, 1);
-      const { reviews, id } = await tasks[0];
-      assert.deepEqual(await get("review-batches/" + id),
-        { batch_id: id, state: "done", progress: 100 });
-      const ids = reviews.map(({ source, external_id }) => {
-        const bytes = require("node:crypto").createHash("sha256")
-          .update(JSON.stringify(["ISFeedBank", source, external_id])).digest();
-        bytes[6] = 128 | (bytes[6] & 15);
-        bytes[8] = 128 | (bytes[8] & 63);
-        return bytes.subarray(0, 16).toString("hex")
-          .replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
-      });
+      const [{ batch, ids }] = await Promise.all(tasks);
+      await p.getByText(/Обработка завершена/).waitFor({ timeout: 10000 });
+      const status = await get("review-batches/" + batch);
+      assert.deepEqual(status, { batch_id: batch, state: "done", progress: 100 });
       assert.equal(new Set(ids).size, count);
       return ids;
     }
@@ -108,7 +103,7 @@ const fs = require("node:fs");
     assert.equal(tickets.filter((c) => c.review_id === result[5].id).length, 0);
     assert.equal(tickets.filter((c) => c.review_id === result[0].id).length, 2);
     assert.equal(result[2].pairs[0].sentiment, "negative");
-    const fragments = (await get("panel/evidence/" + result[2].id)).fragments;
+    const { fragments } = await get("panel/evidence/" + result[2].id);
     assert.deepEqual(fragments.map((f) => f.sentiment).sort(), [
       "negative",
       "positive",

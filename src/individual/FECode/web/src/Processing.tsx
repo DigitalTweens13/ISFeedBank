@@ -127,9 +127,7 @@ function Results({ result }: { result: Summary }) {
       'timer',
       'В срок среди реакций',
       total.measured ? number(total.onTime) + ' из ' + number(total.measured) : 'Нет данных',
-      total.measured
-        ? percent(total.sla) + ' среди реакций с известным сроком'
-        : 'Нет реакций со сроком',
+      total.measured ? percent(total.sla) + ' от реакций со сроком' : 'Нет реакций со сроком',
     ],
   ] as const
   return (
@@ -154,7 +152,7 @@ function Results({ result }: { result: Summary }) {
         {total.received > 0 && (
           <p className="caseCaption">
             Взяли в работу {number(total.answered)} из {number(total.received)} поступивших за период.{' '}
-            Просрочено без первой реакции на момент отчёта — {number(total.overdue)}.
+            Просрочено без реакции на момент отчёта — {number(total.overdue)}.
           </p>
         )}
         <table className="directionTable" aria-label="Обработка по направлениям">

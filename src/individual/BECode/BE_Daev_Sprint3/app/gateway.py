@@ -14,8 +14,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 COOKIE = '__Host-isfeed-demo'
 PUBLIC = {
     'GET': re.compile(r'/panel/(?:index\.html|app\.(?:js|css)|logo\.svg|quotes\.svg|example\.json|mobile/(?:index\.html|app\.(?:js|css))?)?'
-                      r'|/api/v1/(?:panel/snapshot|(?:panel/evidence|review-batches)/[a-f0-9-]{36}|routing/topics|cases(?:/[a-f0-9-]{36})?|jobs/[a-f0-9-]{36}/(?:fragments|assignments))'),
-    'POST': re.compile(r'/api/v1/(?:demo/session|feedback/batches|labeling-tasks)'),
+                      r'|/api/v1/(?:panel/snapshot|routing/topics|cases(?:/[a-f0-9-]{36})?|panel/evidence/[a-f0-9-]{36}|review-batches/[a-f0-9-]{36})'),
+    'POST': re.compile(r'/api/v1/(?:demo/session|feedback/batches)'),
     'DELETE': re.compile(r'/api/v1/demo/session'),
     'PATCH': re.compile(r'/api/v1/cases/[a-f0-9-]{36}/status'),
     'PUT': re.compile(r'/api/v1/routing/topics/[0-9]+'),
@@ -76,10 +76,10 @@ def gateway(password, origin, transport=None):
             if method=='GET' and url in ('/','/panel/','/panel/mobile/'):
                 return HTMLResponse(login_page.replace('MESSAGE',''))
             return Response(status_code=401)
+        body=bytearray()
         limit = 1024 if login else 128 * 1024
         if method == 'POST' and url == '/api/v1/feedback/batches':
             limit = 8 * 1024 * 1024
-        body=bytearray()
         async for part in req.stream():
             if len(body)+len(part) > limit:
                 return Response(status_code=413)

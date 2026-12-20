@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from . import routing
-from .batch_progress import refresh_review
+from .batch_progress import update_for_review
 from .privacy import mask_contacts
 from .contracts import RouteEdit, CaseDetail, CaseSummary, RoutingDecision, UnroutedNegative
 
@@ -65,10 +65,9 @@ class Store:
                     annotated INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS review_batch (
-                    batch_id TEXT PRIMARY KEY, received_at TEXT NOT NULL,
-                    state TEXT NOT NULL CHECK(state IN ('received','queued','labeling','done','failed')),
-                    accepted_count INTEGER NOT NULL, rejected_count INTEGER NOT NULL,
-                    progress INTEGER NOT NULL CHECK(progress BETWEEN 0 AND 100), markup_queued INTEGER NOT NULL
+                    batch_id TEXT PRIMARY KEY, state TEXT NOT NULL, received_at TEXT NOT NULL,
+                    accepted_count INTEGER NOT NULL, rejected_count INTEGER NOT NULL DEFAULT 0,
+                    progress INTEGER NOT NULL, markup_queued INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS review_batch_item (
                     batch_id TEXT NOT NULL REFERENCES review_batch(batch_id),
@@ -146,6 +145,16 @@ class Store:
                         NEW.status, 'Система', 'Обращение зарегистрировано');
                 END;
             """)
+            # Older SQLite files also need the bounds enforced on subsequent writes.
+            for action in ("INSERT", "UPDATE"):
+                db.execute(f"""
+                    CREATE TRIGGER IF NOT EXISTS validate_batch_{action} BEFORE {action} ON review_batch
+                    WHEN NEW.state NOT IN ('received','queued','labeling','done','failed')
+                         OR NEW.progress NOT BETWEEN 0 AND 100
+                    BEGIN
+                        SELECT RAISE(ABORT, 'Invalid batch status or progress');
+                    END
+                """)
             if db.execute("PRAGMA user_version").fetchone()[0] == 0:
                 # Legacy databases stored one assignment directly on each fragment.
                 # Keep the old columns intact, but never read them after this migration.
@@ -324,7 +333,7 @@ class Store:
                 raise Conflict("fragment_id belongs to another review") from exc
             db.execute("UPDATE reviews SET annotated = 1, status = 'awaiting_topics' WHERE review_id = ?",
                        (job_id,))
-            refresh_review(db, job_id)
+            update_for_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     def get_assignments(self, job_id):
@@ -364,7 +373,7 @@ class Store:
             routing.register(db, job_id)
             db.execute("UPDATE reviews SET status = 'completed' WHERE review_id = ?", (job_id,))
             self.stage_case_events(db, job_id)
-            refresh_review(db, job_id)
+            update_for_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     @staticmethod
@@ -403,7 +412,7 @@ class Store:
             if row["status"] not in ("queued", "awaiting_topics"):
                 raise Conflict("Job has already finished")
             db.execute("UPDATE reviews SET status = 'failed', error = ? WHERE review_id = ?", (error, job_id))
-            refresh_review(db, job_id)
+            update_for_review(db, job_id)
             return self.job(self.row(db, job_id))
 
     def analytics(self, start: date, end: date, topic_id: str | None) -> Analytics:

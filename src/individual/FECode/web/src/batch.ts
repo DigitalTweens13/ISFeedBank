@@ -1,8 +1,4 @@
-import type {
-  BatchReport,
-  BatchStatusDto,
-  ReviewBatch,
-} from '../../../../../docs/packages/contracts/typescript/src/api.ts'
+import type { BatchReport, BatchStatusDto } from '../../../../../docs/packages/contracts/typescript/src/api.ts'
 import { readBatch, type Entry } from './model.ts'
 
 // Include the position so identical reviews in one source file remain distinct.
@@ -118,19 +114,19 @@ export function inspectBatch(json: unknown, demo: boolean, batchKey?: string) {
   }
   return { entries, errors, generated }
 }
-export function asBatch(entries: Entry[]): ReviewBatch {
-  const reviews = entries.map((row) => {
-    if (!row.externalId || !row.publishedAt || !row.rating || !row.source)
-      throw Error('Проверьте данные отзыва.')
-    return {
-      external_id: row.externalId,
-      source: row.source,
-      published_at: row.publishedAt,
-      rating: row.rating,
-      text: row.text,
-    }
-  })
-  return { reviews }
+export function batchStage(rows: Entry[], expected: number) {
+  if (rows.some((r) => r.status === 'failed')) return 'failed'
+  if (!expected || rows.length < expected) return 'received'
+  if (rows.every((r) => r.status === 'completed')) return 'done'
+  if (rows.some((r) => r.status === 'awaiting_topics' || r.status === 'completed')) return 'labeling'
+  return 'queued'
+}
+export const stageLabels = {
+  received: 'Принято',
+  queued: 'В очереди',
+  labeling: 'Выполняется разметка',
+  done: 'Обработка завершена',
+  failed: 'Ошибка обработки',
 }
 
 const storageKey = 'isfeed.batch'
@@ -179,23 +175,4 @@ export function checkedStatus(id: string, value: BatchStatusDto) {
   )
     throw Error('Проверьте ответ о состоянии пакета.')
   return value
-}
-
-export function pending({ state, progress }: BatchStatusDto) {
-  return state !== 'done' && (state !== 'failed' || (progress != null && progress < 100))
-}
-
-export function batchStage(rows: Entry[], expected: number) {
-  if (rows.some((r) => r.status === 'failed')) return 'failed'
-  if (!expected || rows.length < expected) return 'received'
-  if (rows.every((r) => r.status === 'completed')) return 'done'
-  if (rows.some((r) => r.status === 'awaiting_topics' || r.status === 'completed')) return 'labeling'
-  return 'queued'
-}
-export const stageLabels = {
-  received: 'Принято',
-  queued: 'В очереди',
-  labeling: 'Выполняется разметка',
-  done: 'Обработка завершена',
-  failed: 'Ошибка обработки',
 }

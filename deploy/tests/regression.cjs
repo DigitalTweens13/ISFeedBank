@@ -115,7 +115,7 @@ async function upload(p) {
   const attempts = [];
   p.on("response", (r) => {
     if (r.url() === origin + "/api/v1/feedback/batches")
-      attempts.push([r.request().postDataJSON().reviews.length, r.status()]);
+      attempts.push([r.request().postDataJSON().reviews.map((v) => v.text), r.status()]);
   });
   const conflict = { ...rows[1], text: "Другая запись с таким же номером." };
   await send([rows[0], conflict, rows[2]]);
@@ -126,8 +126,8 @@ async function upload(p) {
   await click(p, "Пропустить строку 2 и продолжить");
   await p.getByText(/Готово 2 из 2/).waitFor();
   assert.deepEqual(attempts, [
-    [3, 422],
-    [2, 202],
+    [[rows[0].text, conflict.text, rows[2].text], 422],
+    [[rows[0].text, rows[2].text], 202],
   ]);
   const auto = {
     ...rows[2],
@@ -165,23 +165,28 @@ async function upload(p) {
   await click(p, "Продолжить загрузку");
   await p.getByText(/Готово 2 из 2/).waitFor();
   assert.equal(attempts.at(-1)[1], 202);
+  await p.reload();
   await send([auto, rows[1]]);
   await click(p, "Отправить на разметку");
   await p.getByText(/Готово 2 из 2/).waitFor();
   const snapshot = await (
     await (await session(p.request)).get(origin + "/api/v1/panel/snapshot")
   ).json();
+  const { prepareBatch } = await import("../../src/individual/FECode/web/src/batch.ts");
+  const autoKey = (await prepareBatch({ reviews: [auto, rows[1]] }, false)).entries[0].id;
   assert.equal(snapshot.length, 19);
-  const inserted = snapshot.filter((r) => !priorIds.has(r.id));
-  assert.equal(inserted.length, 1);
-  assert.equal(inserted[0].text, auto.text);
-  // Changing the file may change generated IDs. A byte-identical retry must keep its ID.
-  assert.ok(autoIds.length >= 3 && autoIds.at(-1));
+  assert.deepEqual(
+    snapshot.filter((r) => !priorIds.has(r.id)).map((r) => r.id),
+    [autoKey],
+  );
+  assert.ok(snapshot.some((r) => r.id === autoKey && r.text === auto.text));
+  assert.ok(autoIds.length >= 3 && autoIds[0]);
+  assert.notEqual(autoIds[0], autoIds[1]);
   assert.equal(new Set(autoIds.slice(1)).size, 1);
   assert.ok(snapshot.some((r) => r.text === rows[1].text));
   assert.ok(!snapshot.some((r) => r.text === conflict.text));
   console.log(
-    "OK · отказ пакета 422, пропуск, замена файла, повтор при разрыве связи, без дублей",
+    "OK · конфликт строки 422, пропуск, замена файла, повтор при разрыве связи, без дублей",
   );
 }
 (async () => {

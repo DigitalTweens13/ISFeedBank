@@ -1,8 +1,10 @@
 """F04–06, F29, R01, R08. Exercise the mounted client endpoint and real outbox."""
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.pipeline import drain_failures
@@ -72,7 +74,7 @@ def test_atomic_conflict_and_validation(tmp_path):
         issue, = conflict.json()["detail"]
         assert issue["type"] == "review_conflict" and issue["loc"][-1] == "1"
         assert submit(c, [other], batch_id=batch).status_code == 422
-        for bad in ([], [ROW] * 1001, [ROW, ROW], [dict(ROW, source="unknown")],
+        for bad in ([], [ROW] * 1001, [ROW, ROW], [dict(ROW, text="invalid\x00text")], [dict(ROW, source="unknown")],
                     [dict(ROW, rating=True)], [dict(ROW, published_at="2026-01-01")]):
             assert submit(c, bad).status_code == 422
         with store.transaction() as db:
@@ -81,6 +83,19 @@ def test_atomic_conflict_and_validation(tmp_path):
         anonymous = [{k: v for k, v in ROW.items() if k != "external_id"}] * 2
         report = submit(c, anonymous).json()
         assert submit(c, anonymous, batch_id=report["batch_id"]).json() == report
+
+
+def test_sqlite_batch_constraints(tmp_path):
+    store = Store(tmp_path / "constraints.sqlite")
+    with store.transaction(write=True) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="Invalid batch"):
+            db.execute("INSERT INTO review_batch(batch_id,state,received_at,accepted_count,progress,markup_queued) "
+                       "VALUES ('bad','unknown',CURRENT_TIMESTAMP,1,0,1)")
+        db.execute("INSERT INTO review_batch(batch_id,state,received_at,accepted_count,progress,markup_queued) "
+                   "VALUES ('ok','queued',CURRENT_TIMESTAMP,1,0,1)")
+        for progress in (-1, 101):
+            with pytest.raises(sqlite3.IntegrityError, match="Invalid batch"):
+                db.execute("UPDATE review_batch SET progress=?", (progress,))
 
 
 def test_labeling_failure_committed_before_ack(tmp_path):

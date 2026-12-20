@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 
@@ -9,12 +9,20 @@ from .access import Actor, Sessions, router as session_router
 from .contracts import Analytics, Assignment, Failure, Fragment, Job, Review, ReviewResult, Status
 from .contracts import CaseStatus, RouteEdit, CaseDetail, Direction, CaseSummary, OwnerSettings, RouteSettings, RouteSnapshot, UnroutedNegative
 from .contracts import PendingCase, PublishedCase
-from .responses import errors, invalid_request
+from .responses import ContractRoute, errors, invalid_request
 from .outbox import LabelingInput, enqueue
 from .store import Conflict, MissingJob, Store, default_store
 
 
-def create_app(store: Store | None = None) -> FastAPI:
+def require_analyst(actor: Actor):
+    actor.require('cx_analyst')
+
+
+def create_app(store: Store | None = None, *, interactive=False) -> FastAPI:
+    # The standalone integration harness accepts machine fixtures. The panel
+    # always requires a user session, including on the legacy upload paths.
+    intake = [Depends(require_analyst)] if interactive else []
+
     @asynccontextmanager
     async def lifespan(app):
         app.state.store = store if store is not None else default_store()
@@ -22,6 +30,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     app = FastAPI(title="ISFeedBank Reviews API", version="1.0.0", lifespan=lifespan)
 
+    app.router.route_class = ContractRoute
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.state.sessions = Sessions()
     app.include_router(session_router)
@@ -40,13 +49,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     result_errors = errors(404, 409, 422)
 
-    @app.post("/api/v1/reviews", status_code=202, tags=["Reviews"],
-              responses=errors(422))
+    @app.post("/api/v1/reviews", dependencies=intake, status_code=202, tags=["Reviews"])
     def submit(review: Review, request: Request) -> Job:
         return request.app.state.store.submit(review)
 
-    @app.post("/api/v1/labeling-tasks", status_code=202, tags=["AMQP bridge"],
-              responses=errors(409, 422))
+    @app.post("/api/v1/labeling-tasks", dependencies=intake, status_code=202, tags=["AMQP bridge"])
     def submit_labeling(item: LabelingInput, request: Request) -> Job:
         return enqueue(request.app.state.store, item)
 

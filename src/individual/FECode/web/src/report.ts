@@ -69,8 +69,7 @@ function measure(incoming: Case[], closed: Closed[], now: number) {
     mean: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null,
     answered: answered.length,
     overdue: incoming.filter(
-      ({ due_at, first_reaction_at, closed_at }) =>
-        !first_reaction_at && !closed_at && due_at && Date.parse(due_at) < now,
+      (c) => !c.first_reaction_at && !c.closed_at && c.due_at && Date.parse(c.due_at) < now,
     ).length,
     measured: measured.length,
     onTime,

@@ -122,7 +122,10 @@ def run():
         pass
     else:
         raise AssertionError('Refused to mix demo and private rows')
-    print('OK: DA, Redis hit and outage, concurrent status update, stale route, restart')
+    from tests.test_batches import check_persistence
+    with TestClient(panel(restarted)) as c:
+        check_persistence(c, restarted, lambda: PostgresStore(url, redis))
+    print('OK: W02 batches, DA, Redis hit and outage, concurrent status update, stale route, restart')
 
 
 if __name__=='__main__':

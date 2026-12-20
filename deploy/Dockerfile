@@ -3,7 +3,7 @@ WORKDIR /ui
 COPY src/individual/FECode/web/package*.json ./
 COPY src/individual/FECode/web/mobile/package*.json ./mobile/
 RUN npm ci --no-fund --no-audit --ignore-scripts && npm ci --prefix mobile --no-fund --no-audit --ignore-scripts
-COPY docs/packages/contracts/typescript/src/api.ts /docs/packages/contracts/typescript/src/api.ts
+COPY docs/packages/contracts/typescript/src /docs/packages/contracts/typescript/src
 COPY src/individual/FECode/web/ .
 RUN npm run build && npm run preview:mobile
 

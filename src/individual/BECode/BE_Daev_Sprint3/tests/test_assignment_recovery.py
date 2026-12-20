@@ -22,6 +22,7 @@ from review_api.bg_adapter import handle_registered, recover_assignments
 from review_api.contracts import Assignment, Fragment, RouteSettings
 from review_api.import_csv import import_csv
 from review_api.store import Store
+from tests.test_api import session_headers
 
 
 class AssignmentRecovery(unittest.TestCase):
@@ -31,6 +32,7 @@ class AssignmentRecovery(unittest.TestCase):
         self.store = Store(Path(tmp.name) / "test.sqlite")
         self.sink = RecordingNotifyPort()
         self.client = self.enterContext(TestClient(panel(self.store)))
+        self.client.headers.update(session_headers(self.client, "cx_analyst"))
         self.later = datetime.now(timezone.utc) + timedelta(minutes=2)
 
     def register(self, source="reviews", key=None, topics=("102",)):

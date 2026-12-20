@@ -23,6 +23,15 @@ test('Report rejects first reaction before creation', () => {
 
 import { activity, caseBuckets, csv, processing } from '../src/report.ts'
 
+test('Overdue counts use open cases only, independent of answered-case SLA', () => {
+  const item = { ...start, first_reaction_at: null, due_at: '2026-12-17T22:30:00Z', closed_at: null }
+  const data = activity([item, { ...item, closed_at: start.closed_at }, { ...item, due_at: null }])
+  const { rows, total } = processing(data, '2026-12-17', '2026-12-18', Date.parse('2026-12-19T00:00Z'))
+  assert.equal(total.sla, null)
+  assert.equal(total.overdue, 1)
+  assert.equal(rows.find((row) => row.id === 'cards').overdue, 1)
+})
+
 test('Creation and closure cohorts are independent. Unanswered cases are not successful reactions', () => {
   const received = {
     ...start,
@@ -39,14 +48,12 @@ test('Creation and closure cohorts are independent. Unanswered cases are not suc
     { ...received, due_at: null },
     { ...received, first_reaction_at: '2026-12-18T00:15:01Z' },
   ])
-  const at = (utc) => processing(data, '2026-12-18', '2026-12-18', Date.parse(utc))
-  assert.equal(at('2026-12-18T00:15:00Z').total.overdue, 0)
-  const result = at('2026-12-18T00:15:01Z')
+  const result = processing(data, '2026-12-18', '2026-12-18', Date.parse('2026-12-19T00:00Z'))
   assert.deepEqual(result.total, {
     received: 4,
     answered: 3,
-    overdue: 1,
     measured: 2,
+    overdue: 1,
     onTime: 1,
     sla: 50,
     closed: 2,
@@ -79,11 +86,27 @@ test('CSV preserves Russian decimals, escapes topic names and protects against s
   assert.equal(csv([['=x', 'Банк;"отделение"', 1.5]]), '\ufeff\'=x;"Банк;""отделение""";1,5')
 })
 
-test('Overdue counts use open cases only, independent of answered-case SLA', () => {
-  const item = { ...start, first_reaction_at: null, due_at: '2026-12-17T22:30:00Z', closed_at: null }
-  const data = activity([item, { ...item, closed_at: start.closed_at }, { ...item, due_at: null }])
-  const { rows, total } = processing(data, '2026-12-17', '2026-12-18', Date.parse('2026-12-19T00:00Z'))
-  assert.equal(total.sla, null)
+test('On-time ratio excludes unanswered cases and separately counts only overdue open ones', () => {
+  const row = {
+    ...start,
+    created_at: '2026-12-18T00:00:00Z',
+    first_reaction_at: null,
+    due_at: '2026-12-18T03:15:00+03:00',
+    closed_at: null,
+  }
+  const data = activity([
+    { ...row, first_reaction_at: '2026-12-18T00:12:00Z' },
+    row,
+    { ...row, due_at: null },
+    { ...row, due_at: '2026-12-18T02:00:00Z' },
+    { ...row, closed_at: '2026-12-18T00:45:00Z' },
+  ])
+  const at = (time) => processing(data, '2026-12-18', '2026-12-18', Date.parse(time))
+  const { total, rows, download } = at('2026-12-18T01:00:00Z')
+  assert.equal(total.measured, 1)
+  assert.equal(total.sla, 100)
   assert.equal(total.overdue, 1)
-  assert.equal(rows.find((row) => row.id === 'cards').overdue, 1)
+  assert.equal(rows[0].overdue, 1)
+  assert.equal(download.at(-1).at(-1), 1)
+  assert.equal(at('2026-12-18T00:15:00Z').total.overdue, 0)
 })
