@@ -48,6 +48,7 @@ services:
     environment:
       <<: *broker
       ISFEED_STORAGE: postgres
+      ASSIGNMENT_MAX_ATTEMPTS: ${ASSIGNMENT_MAX_ATTEMPTS:-3}
       DATABASE_URL: postgresql://panel@db:5432/feedback
       # The login role and the API view schema share a name. Start migrations in public.
       PGOPTIONS: "-c search_path=public"
