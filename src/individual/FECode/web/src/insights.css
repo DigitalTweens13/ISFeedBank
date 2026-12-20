@@ -1,0 +1,333 @@
+@media (min-width: 761px) {
+  .siteNav.analystNav {
+    width: 459px;
+    max-width: 44vw;
+  }
+}
+@media (max-width: 1110px) {
+  .uploadSuffix {
+    display: none;
+  }
+}
+.primary.exportReport {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.exportReport:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.insightControls {
+  margin-top: 22px;
+}
+.analyticsTabs {
+  display: flex;
+  gap: clamp(16px, 2.1vw, 36px);
+  color: var(--mid);
+  font-weight: 550;
+  align-items: stretch;
+}
+.analyticsTabs a {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-height: 44px;
+  padding-block: 10px;
+}
+.analyticsTabs a::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--blue);
+  border-radius: 3px;
+  transform: scaleX(0);
+}
+.analyticsTabs a:is([aria-current], :hover) {
+  color: var(--blue);
+}
+.analyticsTabs a[aria-current]::after {
+  transform: scaleX(1);
+}
+.insightControls + .cover,
+.caseMetrics {
+  margin-top: 24px;
+}
+.caseMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+.caseMetrics > div {
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border-radius: 24px;
+  padding: 25px clamp(18px, 2vw, 28px);
+}
+.caseMetrics > div > div,
+.directionName,
+.volumeKey,
+.volumeKey span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.caseMetrics > div > div {
+  font-weight: 500;
+  color: var(--mid);
+}
+.caseMetrics svg,
+.directionName svg {
+  color: var(--blue);
+  flex-shrink: 0;
+}
+.caseMetrics strong {
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  margin: 12px 0 5px;
+  font-weight: 650;
+  font-size: clamp(26px, 2.7vw, 37px);
+  letter-spacing: -0.04em;
+}
+.caseMetrics strong.unknown {
+  font-size: 23px;
+  letter-spacing: -0.025em;
+}
+.caseMetrics small,
+.caseCaption,
+.axisEnds,
+.volumeKey {
+  color: var(--mid);
+  font-size: 14px;
+}
+.caseCaption {
+  margin-top: 9px;
+  font-size: 16px;
+}
+.processing .directionTable {
+  margin-top: 22px;
+}
+.directionTable td:last-child,
+.directionTable th:last-child {
+  padding-right: 0;
+}
+.processing td,
+.processing th {
+  padding-block: 19px;
+}
+.directionTable th:first-child {
+  width: 29%;
+}
+.directionTable td:nth-child(2) {
+  font-weight: 600;
+}
+.volume .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.volumeKey {
+  gap: 20px;
+}
+.volumeKey span:before {
+  content: '';
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.eventChart i:first-child,
+.volumeKey span:first-child:before {
+  background: var(--pos);
+}
+.eventChart i:last-of-type,
+.volumeKey span:last-child:before {
+  background: var(--linegraph);
+}
+.eventChart {
+  position: relative;
+  display: flex;
+  height: 156px;
+  margin-top: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.eventChart > div {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+.eventChart i {
+  width: 34%;
+  max-width: 50px;
+  border-radius: 4px 4px 0 0;
+}
+.eventChart > div:is(:hover, :focus-visible):before {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: 100%;
+  box-sizing: border-box;
+  left: clamp(0px, calc(var(--anchor) - 100px), 100% - 200px);
+  width: 200px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: white;
+  z-index: 1;
+  font-size: 13px;
+}
+.axisEnds {
+  margin-top: 12px;
+}
+@media (min-width: 761px) and (max-width: 1060px) {
+  .caseMetrics {
+    gap: 10px;
+  }
+  .caseMetrics > div {
+    padding: 18px 14px;
+  }
+  .caseMetrics > div > div {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .processing {
+    padding-inline: 24px;
+  }
+  .processing td,
+  .processing th {
+    font-size: 14px;
+  }
+}
+@media (max-width: 760px) {
+  .page .insightControls {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-top: 12px;
+  }
+  .analyticsTabs {
+    font-size: 15px;
+    gap: 20px;
+  }
+  .primary.exportReport {
+    font-size: 14px;
+    padding: 10px 13px;
+    gap: 8px;
+  }
+  .caseMetrics {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .caseMetrics > div {
+    padding: 17px;
+    border-radius: 20px;
+  }
+  .caseMetrics strong {
+    min-height: 36px;
+    margin-block: 8px 4px;
+  }
+  .caseMetrics strong.unknown {
+    font-size: 19px;
+  }
+  .caseMetrics > div > div,
+  .caseMetrics small {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .caseMetrics svg {
+    width: 16px;
+  }
+  .processing .directionTable {
+    display: block;
+  }
+  .processing .directionTable tr {
+    grid-template-columns: 1fr 1fr;
+  }
+  .processing .directionTable td:last-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 440px) {
+  .page > .row.insightTitle {
+    gap: 6px;
+  }
+  .insightTitle h1 {
+    font-size: 26px;
+  }
+  .analyticsTabs {
+    font-size: 14px;
+    gap: 14px;
+  }
+  .caseMetrics {
+    gap: 8px;
+  }
+  .caseMetrics > div {
+    padding: 15px 12px;
+  }
+  .primary.exportReport {
+    font-size: 13px;
+    padding: 10px;
+    gap: 5px;
+  }
+}
+@media (max-width: 378px) {
+  .analyticsTabs {
+    font-size: 13px;
+    gap: 10px;
+  }
+  .primary.exportReport svg,
+  .caseMetrics svg {
+    display: none;
+  }
+  .insightTitle h1 {
+    font-size: 23px;
+  }
+  .caseMetrics strong {
+    font-size: 22px;
+  }
+}
+
+.caseMetrics strong {
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .analyticsTabs a::after {
+    transition: transform 180ms ease-out;
+  }
+  .analyticsTabs a {
+    transition: color 160ms ease-out;
+  }
+}
+.eventChart.labelled {
+  margin-bottom: 28px;
+}
+.eventChart.labelled i {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.eventChart.labelled i span {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.eventChart.labelled small {
+  position: absolute;
+  top: calc(100% + 10px);
+  color: var(--mid);
+}
+.eventChart > div:is(:hover, :focus-visible) {
+  background-color: #f5f8fc;
+}
+.eventChart > div:is(:hover, :focus-visible)::before {
+  bottom: auto;
+  top: 0;
+}

@@ -1,0 +1,116 @@
+{
+  "reviews": [
+    {
+      "external_id": "example-dual",
+      "text": "Не могу погасить ипотеку. Приложение не работает.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-19T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-opposite",
+      "text": "Спасибо за удобное приложение! Перевод не дошёл. Верните деньги.",
+      "rating": 5,
+      "source": "file_import",
+      "published_at": "2026-12-18T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-same",
+      "text": "Перевод прошёл быстро. Комиссию списали дважды.",
+      "rating": 4,
+      "source": "file_import",
+      "published_at": "2026-12-17T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-shared",
+      "text": "Удобная карта и выгодный вклад.",
+      "rating": 5,
+      "source": "file_import",
+      "published_at": "2026-12-16T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-website",
+      "text": "Сайт не работает.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-15T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-transfers_atm",
+      "text": "Перевод прошёл быстро. Банкомат не выдал наличные.",
+      "rating": 3,
+      "source": "file_import",
+      "published_at": "2026-12-14T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-card",
+      "text": "Карта заблокирована.",
+      "rating": 3,
+      "source": "file_import",
+      "published_at": "2026-12-13T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-branch",
+      "text": "В отделении пришлось ждать два часа.",
+      "rating": 2,
+      "source": "file_import",
+      "published_at": "2026-12-19T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-chat",
+      "text": "Поддержка в чате не отвечает.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-18T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-only_atm",
+      "text": "Банкомат не выдал деньги.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-17T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-promo",
+      "text": "Не начислили кешбэк по акции.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-16T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-insurance",
+      "text": "Навязали страховку без моего согласия.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-15T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-only_positive",
+      "text": "Спасибо за удобное приложение!",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-14T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-app_and_transfer",
+      "text": "Приложение не работает. Перевод не дошёл.",
+      "rating": 3,
+      "source": "file_import",
+      "published_at": "2026-12-13T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-credit",
+      "text": "Не могу погасить потребительский кредит.",
+      "rating": 1,
+      "source": "file_import",
+      "published_at": "2026-12-19T13:00:00+03:00"
+    },
+    {
+      "external_id": "example-same_card",
+      "text": "Карту доставили быстро. Карту заблокировали без предупреждения.",
+      "rating": 3,
+      "source": "file_import",
+      "published_at": "2026-12-18T13:00:00+03:00"
+    }
+  ]
+}

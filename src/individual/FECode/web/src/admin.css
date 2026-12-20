@@ -1,0 +1,148 @@
+.routeTable {
+  margin-top: 26px;
+  padding: 4px clamp(20px, 2.3vw, 36px);
+  border-radius: 24px;
+  background: white;
+}
+.routeTable table {
+  margin: 0;
+  table-layout: fixed;
+}
+.routeTable :is(th, td) {
+  padding: 21px 14px 21px 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.routeTable thead th {
+  padding-block: 18px;
+}
+.routeTable thead th:first-child {
+  width: 25%;
+}
+.routeTable thead th:nth-child(2) {
+  width: 18%;
+}
+.routeTable thead th:nth-child(3) {
+  width: 17%;
+}
+.routeTable thead th:nth-child(4) {
+  width: 14%;
+}
+.routeTable thead th:nth-child(5) {
+  width: 14%;
+}
+.routeTable tbody tr:last-child > * {
+  border-bottom: none;
+}
+.routeTable tbody th {
+  font-size: 16px;
+  font-weight: 570;
+  color: var(--ink);
+}
+.routeName {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.routeName span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  color: var(--blue);
+  border-radius: 12px;
+  background: #edf4ff;
+}
+.routeName svg {
+  width: 21px;
+  height: 21px;
+}
+.routeTable td:last-child:not([colspan]) {
+  padding-right: 0;
+  text-align: right;
+}
+.routeTable .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.routeTable .link svg {
+  width: 16px;
+  height: 16px;
+}
+.routeTable .link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.routeStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #f1f4f8;
+  color: var(--mid);
+  font-size: 14px;
+  border-radius: 20px;
+  padding: 5px 12px;
+}
+.routeStatus::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.routeStatus.enabled {
+  color: #2456bb;
+  background: #edf4ff;
+}
+.fixedDirection {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.fixedDirection span {
+  font-size: 14px;
+  color: var(--mid);
+}
+.fixedDirection strong {
+  font-weight: 550;
+}
+.admin dialog {
+  width: 440px;
+}
+.admin dialog .row {
+  gap: 20px;
+  align-items: center;
+}
+.admin dialog .close {
+  flex: 0 0 38px;
+  height: 38px;
+}
+.admin .routeChanges {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1150px) {
+  .routeTable :is(th, td) {
+    padding-right: 8px;
+  }
+  .routeTable tbody :is(th, td) {
+    font-size: 15px;
+  }
+  .routeTable .link {
+    font-size: 14px;
+    gap: 0;
+  }
+  .routeName {
+    gap: 8px;
+  }
+  .routeTable thead th:nth-child(3) {
+    width: 16%;
+  }
+  .routeTable thead th:nth-child(4) {
+    width: 13%;
+  }
+}

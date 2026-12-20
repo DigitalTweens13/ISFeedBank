@@ -1,0 +1,17 @@
+# Team-only deployment. Separate Postgres, broker, cache, password and application network.
+services:
+  api:
+    environment:
+      INITIAL_DATA: empty
+      SHARED_DEMO: "0"
+  gateway:
+    environment:
+      TEAM_ACCESS: "1"
+    ports: !reset []
+  worker:
+    restart: unless-stopped
+volumes:
+  weights:
+    name: ${MODEL_VOLUME:-isfeedbank-team_weights}
+  certificates:
+    name: ${CERT_VOLUME:-isfeedbank-team_certificates}

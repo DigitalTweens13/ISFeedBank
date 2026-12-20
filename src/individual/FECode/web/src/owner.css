@@ -1,0 +1,256 @@
+@media (min-width: 761px) {
+  .siteNav.headNav {
+    width: 374px;
+    max-width: 43vw;
+  }
+}
+.caseRoot .caseRow .casePreview {
+  font-size: 16px;
+  line-height: 1.45;
+}
+.caseRoot .caseRow {
+  padding-block: 20px;
+}
+.caseRoot .caseRow small {
+  margin-top: 5px;
+}
+.ownerDeadline {
+  display: block;
+  color: var(--ink);
+  font-weight: 550;
+  font-size: 15px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.ownerDeadline.late {
+  color: var(--neg-text);
+}
+.ownerDeadline small {
+  display: block;
+  color: var(--mid);
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.ownerTiming {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+  align-items: flex-start;
+}
+.ownerTiming svg {
+  margin-top: 1px;
+  color: var(--blue);
+  flex: none;
+}
+.ownerTiming:has(.late) svg {
+  color: var(--neg-text);
+}
+.ownerTiming .ownerDeadline {
+  font-size: 17px;
+}
+.caseRoot .caseDetail h2 {
+  font-size: 23px;
+}
+.caseRoot .caseDetail .quoteText {
+  line-height: 1.55;
+  font-size: 17px;
+  margin: 17px 0;
+}
+.caseRoot .quoteText mark {
+  background: #e8f0ff;
+  color: inherit;
+  border-radius: 4px;
+  padding-block: 2px;
+}
+.caseRoot .expandReview {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 16px;
+  gap: 7px;
+  min-height: 34px;
+  font-size: 15px;
+}
+.expandReview[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.caseRoot .steps .rejectAction {
+  color: var(--neg-text);
+  background: white;
+  border: 1px solid var(--line);
+}
+.caseRoot .steps button:disabled {
+  opacity: 0.55;
+}
+.caseRoot .work .field {
+  font-weight: 500;
+  gap: 10px;
+}
+.caseRoot .field textarea {
+  line-height: 1.45;
+}
+.caseRoot .steps small {
+  margin: 0;
+}
+.caseRoot .caseDetail .work,
+.caseRoot .caseDetail .caseHistory {
+  min-width: 0;
+}
+.caseRoot .caseDetail dd {
+  min-width: 0;
+}
+@media (min-width: 761px) {
+  .caseRoot .caseLabels,
+  .caseRoot .caseRow {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 0.72fr) minmax(0, 1fr) 20px;
+  }
+  .caseRoot .caseDetail {
+    grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 22px;
+  }
+  .caseRoot .caseDetail section {
+    padding: 30px 32px;
+  }
+  .caseRoot .caseDetail .caseHistory {
+    margin-top: 0;
+  }
+  .caseRoot .caseDetail .steps:has(.rejectAction) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .caseRoot .steps:has(.rejectAction) > :is(label, small, .primary) {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 761px) and (max-width: 1040px) {
+  .caseRoot .registry {
+    padding-inline: 24px;
+  }
+  .caseRoot .caseRow .badge {
+    font-size: 13px;
+    padding: 7px 9px;
+  }
+  .caseRoot .caseDetail section {
+    padding: 24px;
+  }
+  .caseRoot .caseDetail {
+    gap: 16px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .caseRoot .caseDetail .steps:has(.rejectAction) {
+    grid-template-columns: 1fr;
+  }
+  .caseRoot .caseDetail h2 {
+    font-size: 21px;
+  }
+}
+@media (max-width: 760px) {
+  .caseRoot .caseDetail {
+    gap: 0;
+  }
+  .caseRoot .caseDetail h2 {
+    font-size: 21px;
+  }
+  .caseRoot .caseRow .casePreview {
+    font-size: 15px;
+  }
+  .caseRoot .caseRow {
+    gap: 10px;
+  }
+  .caseRoot .caseRow .ownerDeadline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 12px;
+    font-size: 14px;
+  }
+  .caseRoot .caseRow .ownerDeadline small {
+    margin: 0;
+    font-size: 13px;
+  }
+}
+@media (max-width: 375px) {
+  .caseRoot .caseRow {
+    display: flex;
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .caseRoot .caseRow > span:first-child {
+    width: 100%;
+  }
+  .caseRoot .caseRow > span:nth-child(2) {
+    text-align: left;
+  }
+  .caseRoot .caseRow .ownerDeadline {
+    display: block;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 880px) {
+  .caseRoot .caseRow .ownerDeadline {
+    font-size: 14px;
+  }
+  .caseRoot .caseRow,
+  .caseRoot .caseLabels {
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 0.84fr) minmax(0, 1.13fr) 16px;
+    gap: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .caseRoot .caseDetail > div,
+  .caseRoot .caseSubject {
+    display: contents;
+  }
+  .caseRoot .caseSubject .caseQuote,
+  .caseRoot .caseSubject dl {
+    width: 100%;
+    margin-top: 16px;
+    background: white;
+    border-radius: 22px;
+    padding: 20px 18px;
+    min-width: 0;
+  }
+  .caseRoot .caseSubject dl {
+    order: 2;
+  }
+  .caseRoot .caseSubject dl > div:first-child {
+    border-top: none;
+    padding-top: 0;
+  }
+  .caseRoot .caseSubject dl > div:last-child {
+    padding-bottom: 0;
+  }
+  .caseRoot .caseQuote .quoteText {
+    margin-block: 12px 0;
+    font-size: 16px;
+  }
+  .caseRoot .caseQuote .expandReview {
+    margin: 8px 0 0;
+  }
+  .caseRoot .page > .heading h1 {
+    font-size: clamp(20px, 5.6vw, 26px);
+    letter-spacing: -0.04em;
+  }
+  .caseRoot .page > .heading {
+    gap: 10px;
+  }
+  .caseRoot .page > .heading .badge {
+    font-size: 13px;
+    padding: 6px 9px;
+  }
+  .caseRoot .caseDetail .ownerTiming,
+  .caseRoot .caseDetail .steps {
+    margin-top: 14px;
+  }
+  .caseRoot .caseDetail .work .field textarea {
+    min-height: 44px;
+    height: 60px;
+  }
+  .caseRoot .caseDetail .work .field textarea:focus {
+    height: 94px;
+  }
+  .caseRoot .caseDetail .work h2 {
+    font-size: 19px;
+  }
+}
