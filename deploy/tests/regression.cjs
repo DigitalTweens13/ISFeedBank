@@ -114,8 +114,8 @@ async function upload(p) {
     });
   const attempts = [];
   p.on("response", (r) => {
-    if (r.url() === origin + "/api/v1/labeling-tasks")
-      attempts.push([r.request().postDataJSON().text, r.status()]);
+    if (r.url() === origin + "/api/v1/feedback/batches")
+      attempts.push([r.request().postDataJSON().reviews.length, r.status()]);
   });
   const conflict = { ...rows[1], text: "Другая запись с таким же номером." };
   await send([rows[0], conflict, rows[2]]);
@@ -126,9 +126,8 @@ async function upload(p) {
   await click(p, "Пропустить строку 2 и продолжить");
   await p.getByText(/Готово 2 из 2/).waitFor();
   assert.deepEqual(attempts, [
-    [rows[0].text, 202],
-    [conflict.text, 409],
-    [rows[2].text, 202],
+    [3, 422],
+    [2, 202],
   ]);
   const auto = {
     ...rows[2],
@@ -144,10 +143,10 @@ async function upload(p) {
   const autoIds = [];
   p.on("request", (r) => {
     if (
-      r.url() === origin + "/api/v1/labeling-tasks" &&
-      r.postDataJSON().text === auto.text
+      r.url() === origin + "/api/v1/feedback/batches" &&
+      r.postDataJSON().reviews[0].text === auto.text
     )
-      autoIds.push(r.postDataJSON().review_id);
+      autoIds.push(r.postDataJSON().reviews[0].external_id);
   });
   await send([auto, conflict]);
   await click(p, "Отправить на разметку");
@@ -161,7 +160,7 @@ async function upload(p) {
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ reviews: [auto, rows[1]] })),
   });
-  await p.route("**/labeling-tasks", (r) => r.abort("failed"), { times: 1 });
+  await p.route("**/feedback/batches", (r) => r.abort("failed"), { times: 1 });
   await click(p, "Отправить на разметку");
   await click(p, "Продолжить загрузку");
   await p.getByText(/Готово 2 из 2/).waitFor();
@@ -173,23 +172,22 @@ async function upload(p) {
     await (await session(p.request)).get(origin + "/api/v1/panel/snapshot")
   ).json();
   assert.equal(snapshot.length, 19);
-  assert.deepEqual(
-    snapshot.filter((r) => !priorIds.has(r.id)).map((r) => r.id),
-    [autoIds[0]],
-  );
-  assert.ok(snapshot.some((r) => r.id === autoIds[0] && r.text === auto.text));
-  assert.ok(autoIds.length >= 3 && autoIds[0]);
-  assert.equal(new Set(autoIds).size, 1);
+  const inserted = snapshot.filter((r) => !priorIds.has(r.id));
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].text, auto.text);
+  // Changing the file may change generated IDs. A byte-identical retry must keep its ID.
+  assert.ok(autoIds.length >= 3 && autoIds.at(-1));
+  assert.equal(new Set(autoIds.slice(1)).size, 1);
   assert.ok(snapshot.some((r) => r.text === rows[1].text));
   assert.ok(!snapshot.some((r) => r.text === conflict.text));
   console.log(
-    "OK · конфликт 409, пропуск, замена файла, повтор при разрыве связи, без дублей",
+    "OK · отказ пакета 422, пропуск, замена файла, повтор при разрыве связи, без дублей",
   );
 }
 (async () => {
   await verify();
   const browser = await chromium.launch({
-    executablePath:
+    executablePath: process.env.CHROME_BIN ||
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   const p = await browser.newPage({ reducedMotion: "reduce" }),

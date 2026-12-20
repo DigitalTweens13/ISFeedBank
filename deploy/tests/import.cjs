@@ -5,7 +5,7 @@ const fs = require("node:fs");
 (async () => {
   await verify();
   const b = await chromium.launch({
-    executablePath:
+    executablePath: process.env.CHROME_BIN ||
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   });
   const p = await b.newPage({
@@ -16,12 +16,14 @@ const fs = require("node:fs");
   let tasks = [];
   const errors = [];
   p.on("response", (r) => {
-    if (r.url() === origin + "/api/v1/labeling-tasks") {
+    if (r.url() === origin + "/api/v1/feedback/batches") {
       tasks.push(
         r.json().then((body) => {
           assert.equal(r.status(), 202);
-          assert.equal(body.review_id, r.request().postDataJSON().review_id);
-          return body.review_id;
+          const { reviews } = r.request().postDataJSON();
+          assert.equal(body.accepted, reviews.length);
+          assert.equal(body.rejected, 0);
+          return { reviews, id: body.batch_id };
         }),
       );
     }
@@ -45,7 +47,18 @@ const fs = require("node:fs");
       await p
         .getByText(new RegExp("Готово " + count + " из " + count + "$"))
         .waitFor({ timeout: 110000 });
-      const ids = await Promise.all(tasks);
+      assert.equal(tasks.length, 1);
+      const { reviews, id } = await tasks[0];
+      assert.deepEqual(await get("review-batches/" + id),
+        { batch_id: id, state: "done", progress: 100 });
+      const ids = reviews.map(({ source, external_id }) => {
+        const bytes = require("node:crypto").createHash("sha256")
+          .update(JSON.stringify(["ISFeedBank", source, external_id])).digest();
+        bytes[6] = 128 | (bytes[6] & 15);
+        bytes[8] = 128 | (bytes[8] & 63);
+        return bytes.subarray(0, 16).toString("hex")
+          .replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, "$1-$2-$3-$4-$5");
+      });
       assert.equal(new Set(ids).size, count);
       return ids;
     }
@@ -95,7 +108,7 @@ const fs = require("node:fs");
     assert.equal(tickets.filter((c) => c.review_id === result[5].id).length, 0);
     assert.equal(tickets.filter((c) => c.review_id === result[0].id).length, 2);
     assert.equal(result[2].pairs[0].sentiment, "negative");
-    const fragments = await get("jobs/" + result[2].id + "/fragments");
+    const fragments = (await get("panel/evidence/" + result[2].id)).fragments;
     assert.deepEqual(fragments.map((f) => f.sentiment).sort(), [
       "negative",
       "positive",

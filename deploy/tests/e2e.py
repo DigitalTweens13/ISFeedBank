@@ -43,7 +43,7 @@ def port():
 
 
 @contextmanager
-def isolated_site():
+def isolated_site(store=None):
     out = Path(tempfile.mkdtemp(prefix='e2e-',dir='.run')).resolve()
     print('Результаты',out,flush=True)
     with tempfile.TemporaryDirectory() as tmp, socket.socket() as sock:
@@ -54,7 +54,8 @@ def isolated_site():
         os.environ.update(ISFEED_TEST_ORIGIN=origin,ISFEED_TEST_NONCE=nonce,
                           ISFEED_TEST_RESULTS=str(out),ISFEED_API=origin+'/api/v1',
                           ISFEED_DB=str(Path(tmp)/'demo.sqlite'))
-        store=Store(os.environ['ISFEED_DB'])
+        if store is None:
+            store = Store(os.environ['ISFEED_DB'])
         app=panel(store)
 
         @app.get('/__test_instance', include_in_schema=False)
@@ -83,6 +84,40 @@ def browser(script):
 
 @contextmanager
 def real_worker(store,out,tmp):
+    with ExitStack() as stack:
+        if os.getenv("ISFEED_TEST_DOCKER") == "1":
+            name = "isfeed-e2e-" + secrets.token_hex(8)
+            user, password = "test", secrets.token_hex(18)
+            os.environ.update(RABBITMQ_HOST="127.0.0.1", RABBITMQ_USER=user,
+                              RABBITMQ_PASSWORD=password, RABBITMQ_VHOST=name)
+            subprocess.run(["docker", "run", "--rm", "-d", "--name", name,
+                            "-p", "127.0.0.1::5672", "-e", "RABBITMQ_DEFAULT_USER=" + user,
+                            "-e", "RABBITMQ_DEFAULT_PASS=" + password,
+                            "-e", "RABBITMQ_DEFAULT_VHOST=" + name, "rabbitmq:4-alpine"], check=True)
+            stack.callback(subprocess.run, ["docker", "stop", name], check=True)
+            port_line = subprocess.check_output(["docker", "port", name, "5672/tcp"], text=True)
+            os.environ["RABBITMQ_PORT"] = port_line.strip().split(":")[-1]
+            for _ in range(60):
+                if "Server startup complete" in subprocess.check_output(["docker", "logs", name], text=True):
+                    break
+                time.sleep(1)
+            else:
+                raise TimeoutError("Тестовый контейнер RabbitMQ не запустился")
+        else:
+            local_broker(stack, out, tmp)
+        worker=stack.enter_context(process([sys.executable,'-m','ml_worker'],out/'worker.log',os.environ))
+        stop=threading.Event()
+        dispatch=threading.Thread(target=pipeline,args=(store,stop),daemon=True)
+        dispatch.start()
+        try:
+            yield
+            assert worker.poll() is None and dispatch.is_alive()
+        finally:
+            stop.set()
+            dispatch.join(8)
+
+
+def local_broker(stack, out, tmp):
     # Unique node name, data, port, cookie and vhost credentials for this process.
     state=tmp/'rabbit'
     state.mkdir()
@@ -103,26 +138,16 @@ def real_worker(store,out,tmp):
              RABBITMQ_NODE_IP_ADDRESS='127.0.0.1',RABBITMQ_NODE_PORT=str(amqp),
              RABBITMQ_DIST_PORT=str(dist),RABBITMQ_CONFIG_FILE=str(conf),
              RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS='+S 2:2 -kernel inet_dist_use_interface {127,0,0,1}')
-    with ExitStack() as stack:
-        broker=stack.enter_context(process(['.runtime/rabbit/sbin/rabbitmq-server'],out/'broker.log',env))
-        for _ in range(120):
-            if broker.poll() is not None:
-                raise RuntimeError('RabbitMQ завершился. Проверьте broker.log')
-            if 'Server startup complete' in ''.join(f.read_text(errors='replace') for f in (state/'log').glob('*.log')):
-                break
-            time.sleep(.5)
-        else:
-            raise TimeoutError('Тестовый RabbitMQ не запустился')
-        worker=stack.enter_context(process([sys.executable,'-m','ml_worker'],out/'worker.log',os.environ))
-        stop=threading.Event()
-        dispatch=threading.Thread(target=pipeline,args=(store,stop),daemon=True)
-        dispatch.start()
-        try:
-            yield
-            assert worker.poll() is None and dispatch.is_alive()
-        finally:
-            stop.set()
-            dispatch.join(8)
+    broker=stack.enter_context(process(['.runtime/rabbit/sbin/rabbitmq-server'],out/'broker.log',env))
+    for _ in range(120):
+        if broker.poll() is not None:
+            raise RuntimeError('RabbitMQ завершился. Проверьте broker.log')
+        if 'Server startup complete' in ''.join(f.read_text(errors='replace') for f in (state/'log').glob('*.log')):
+            break
+        time.sleep(.5)
+    else:
+        raise TimeoutError('Тестовый RabbitMQ не запустился')
+
 
 
 def main():
