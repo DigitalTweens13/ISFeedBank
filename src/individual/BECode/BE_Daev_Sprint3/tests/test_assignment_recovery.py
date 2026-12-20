@@ -280,3 +280,56 @@ class AssignmentRecovery(unittest.TestCase):
             monitor(Store(self.store.path), self.sink)
         case = self.store.get_case(d.case_id)
         self.assertEqual((case.version, case.owner_id, len(self.sink.sent)), (2, "demo-cards", 1))
+
+    def test_legacy_offset_respects_grace_and_oldest_first(self):
+        older, newer = self.event(), self.event()
+        now = datetime(2026, 12, 20, 11, 0, 16, tzinfo=timezone.utc)
+        with self.store.transaction(write=True) as db:
+            for event, created in [(older, "2026-12-20T14:00:00+03:00"),
+                                   (newer, "2026-12-20T09:00:01-02:00")]:
+                db.execute("UPDATE feedback_case SET created_at=? WHERE case_id=?",
+                           (created, event["case_id"]))
+        before = now - timedelta(seconds=2)
+        self.assertEqual(recover_assignments(self.store, self.sink, clock=before), 0)
+        self.assertEqual(recover_assignments(self.store, self.sink, clock=now, limit=1), 1)
+        self.assertEqual(self.store.get_case(older["case_id"]).version, 2)
+        self.assertEqual(recover_assignments(self.store, self.sink, clock=now), 1)
+        self.assertEqual(self.store.get_case(newer["case_id"]).version, 2)
+
+    def test_retry_uses_elapsed_time_across_offsets(self):
+        d, = self.register()
+        start = self.later.astimezone(timezone(timedelta(hours=3)))
+        with patch.object(self.store, "assign_case", side_effect=sqlite3.IntegrityError()), self.assertLogs():
+            self.assertEqual(recover_assignments(self.store, self.sink, clock=start), 0)
+        for seconds, expected in [(29, 0), (30, 1)]:
+            now = self.later + timedelta(seconds=seconds)
+            self.assertEqual(recover_assignments(self.store, self.sink, clock=now), expected)
+        self.assertEqual(self.store.get_case(d.case_id).version, 2)
+
+    def test_corrupt_deadlines_do_not_block_other_escalations(self):
+        first, second, valid = [self.register()[0] for _ in range(3)]
+        monitor(self.store, self.sink)
+        with self.store.transaction(write=True) as db:
+            for case, due in [(first, "private-synthetic-marker"), (second, "2026-12-20T09:00:00")]:
+                db.execute("UPDATE feedback_case SET due_at=? WHERE case_id=?", (due, case.case_id))
+        with self.assertLogs(level="ERROR") as logs:
+            monitor(self.store, self.sink, clock=self.later + timedelta(days=2))
+        self.assertNotIn("private-synthetic-marker", str(logs.output))
+        self.assertEqual(self.store.get_case(valid.case_id).status, "escalated")
+        with self.store.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM feedback_case WHERE version=2").fetchone()[0], 2)
+
+    def test_bad_amqp_timestamp_enters_bounded_recovery(self):
+        event = self.event()
+        with self.store.transaction(write=True) as db:
+            db.execute("UPDATE feedback_case SET created_at=? WHERE case_id=?",
+                       ("unparseable", event["case_id"]))
+        with self.assertLogs(level="ERROR") as logs:
+            for i in range(3):
+                recover_assignments(self.store, self.sink, clock=self.later + timedelta(minutes=i),
+                                    max_attempts=2)
+        self.assertNotIn("unparseable", str(logs.output))
+        with self.store.transaction() as db:
+            failure = db.execute("SELECT attempts,retry_at FROM assignment_failure").fetchone()
+        self.assertEqual(tuple(failure), (2, None))
+        self.assertFalse(self.sink.sent)

@@ -23,6 +23,18 @@ class InvalidAssignment(ValueError):
     """The registered snapshot cannot be used for assignment."""
 
 
+def _sqlite_utc(value):
+    """Sort legacy offsets as instants, retaining the full microsecond precision."""
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.utcoffset() is not None:
+            return instant.astimezone(timezone.utc).isoformat(timespec="microseconds")
+    except (ValueError, TypeError, OverflowError):
+        pass
+    # Surface corrupt timestamps to the bounded per-case error handler.
+    return ""
+
+
 class Store:
     assignment_errors = (sqlite3.IntegrityError, Conflict)
 
@@ -496,18 +508,25 @@ class Store:
         # REST and CSV lack a case_outbox row. Give the normal AMQP path a head start,
         # but neither a publisher confirm nor a missing event proves assignment.
         with self.transaction() as db:
-            return db.execute("""
+            created = "c.created_at"
+            if not getattr(db, "postgres", False):
+                db.create_function("assignment_utc", 1, _sqlite_utc, deterministic=True)
+                created = "assignment_utc(c.created_at)"
+            # PostgreSQL compares timestamptz directly. SQLite stores ISO strings.
+            now = now.astimezone(timezone.utc)
+            return db.execute(f"""
                 SELECT c.* FROM feedback_case c
                 LEFT JOIN case_outbox o ON o.case_id=c.case_id
                 LEFT JOIN assignment_failure f ON f.case_id=c.case_id
                 WHERE c.status='new' AND c.owner_id IS NULL AND c.due_at IS NULL
                   AND c.first_reaction_at IS NULL AND c.escalated_at IS NULL AND c.closed_at IS NULL
-                  AND (o.case_id IS NULL OR (o.suppressed=0 AND c.created_at<=?))
+                  AND (o.case_id IS NULL OR (o.suppressed=0 AND {created}<=?))
                   AND (f.case_id IS NULL OR f.retry_at<=?)
-                ORDER BY c.created_at,c.case_id LIMIT ?
-            """, ((now - grace).isoformat(), now.isoformat(), limit)).fetchall()
+                ORDER BY {created},c.case_id LIMIT ?
+            """, ((now - grace).isoformat(timespec="microseconds"), now.isoformat(), limit)).fetchall()
 
     def assignment_failed(self, case_id, reason, now, max_attempts):
+        now = now.astimezone(timezone.utc)
         with self.transaction(write=True) as db:
             # Another consumer may have succeeded since the failed transaction.
             row = db.execute("""

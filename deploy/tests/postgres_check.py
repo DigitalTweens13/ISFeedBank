@@ -8,7 +8,7 @@ from app.site import panel
 from app.workflow import monitor
 from case_processing.memory import RecordingNotifyPort
 from da_storage import DashboardCache
-from review_api.bg_adapter import handle_registered
+from review_api.bg_adapter import handle_registered, recover_assignments
 from review_api.postgres import PostgresStore
 from tests.test_api import complete, session_headers
 
@@ -81,6 +81,37 @@ def run():
     assert restarted.get_case(event['case_id']).status == 'escalated'
     assert restarted.get_case(key).status == 'in_progress'
     assert len(sink.sent) == 2
+    # Exercise migration 004 on the actual PostgreSQL adapter, including
+    # retry backoff, ON CONFLICT, restart and cleanup after a data repair.
+    with TestClient(panel(restarted)) as c:
+        _, damaged = complete(c, [('102', 'Карта не работает')], rest=True)
+    cid = damaged['routing'][0]['case_id']
+    original_case = restarted.get_case(cid)
+    with restarted.transaction(write=True) as db:
+        assert db.execute("SELECT 1 FROM public.da_schema_migration WHERE version=?",
+                          ("004_assignment_recovery.sql",)).fetchone()
+        assert db.execute("SELECT to_regclass('public.panel_unassigned')").fetchone()[0]
+        db.execute("UPDATE public.feedback_case SET target_owner_id=NULL WHERE case_id=?::uuid", (cid,))
+    start = original_case.created_at
+    for seconds in (0, 29, 30):
+        assert recover_assignments(restarted, sink, clock=start + timedelta(seconds=seconds),
+                                   max_attempts=3) == 0
+        with restarted.transaction() as db:
+            failure = db.execute("SELECT attempts,retry_at FROM assignment_failure WHERE case_id=?",
+                                 (cid,)).fetchone()
+            expected = 1 if seconds < 30 else 2
+            assert failure['attempts'] == expected
+            assert datetime.fromisoformat(failure['retry_at']) == start + timedelta(seconds=30 * expected)
+    with restarted.transaction(write=True) as db:
+        db.execute("UPDATE public.feedback_case SET target_owner_id=? WHERE case_id=?::uuid",
+                   (original_case.target_owner_id, cid))
+    repaired = PostgresStore(url, redis)
+    assert recover_assignments(repaired, sink, clock=start + timedelta(seconds=59)) == 0
+    assert recover_assignments(repaired, sink, clock=start + timedelta(seconds=60)) == 1
+    assert repaired.get_case(cid).owner_id == original_case.target_owner_id
+    assert len(sink.sent) == 3
+    with repaired.transaction() as db:
+        assert not db.execute("SELECT 1 FROM assignment_failure WHERE case_id=?", (cid,)).fetchone()
     from app.serve import prepare_dataset
     try:
         prepare_dataset(restarted, 'example', True)

@@ -1,4 +1,5 @@
 """Case lifecycle for the local educational profile."""
+import logging
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -51,7 +52,13 @@ def escalate(store, clock=None):
         now = clock or datetime.now(timezone.utc)
         rows = db.execute("SELECT * FROM feedback_case WHERE status='new' AND due_at IS NOT NULL").fetchall()
         for row in rows:
-            if overdue(row, now):
+            try:
+                expired = overdue(row, now)
+            except (TypeError, ValueError, OverflowError):
+                # Skip damaged legacy timestamps, never the writes for valid cases.
+                logging.error("Invalid deadline case_id=%s", row["case_id"])
+                continue
+            if expired:
                 record(db,row,'escalated',now.isoformat(),'Система','Истёк срок первой реакции')
 
 
