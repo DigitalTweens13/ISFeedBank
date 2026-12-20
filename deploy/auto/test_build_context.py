@@ -1,0 +1,129 @@
+"""Fast privacy checks. Docker verification runs separately against a clean archive."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+ML = "src/individual/MLCode"
+WEB = "src/individual/FECode/web"
+BE = "src/individual/BECode/BE_Daev_Sprint3"
+
+PRIVATE = [
+    ".run/probe.txt", ".runtime/probe.txt", "deploy/.run/probe.json",
+    "deploy/.runtime/probe.json", "deploy/.env.local", "archive.jsonl.gz",
+    ".env", ".env.test", "team.env", "data.db", "data.db-wal", "data.sqlite-journal",
+    "data.sqlite3", "data.sqlite3-shm", "private/probe.csv", "data.dump", "data.bak",
+    f"{ML}/verification/local_runs/probe.json", f"{ML}/verification/worksheet.jsonl",
+    f"{ML}/local_runs/probe.csv", f"{ML}/ANNOTATOR_A.zip", f"{ML}/model.safetensors",
+    f"{ML}/ml_worker/probe.log", f"{ML}/.cache/huggingface/probe.json",
+    f"{ML}/pytorch_model.bin", f"{WEB}/mobile/.env.local", f"{BE}/.env.test",
+]
+PUBLIC = [
+    ".env.example", "deploy/.env.example", f"{WEB}/.env.example", f"{BE}/.env.example",
+    f"{BE}/review_api/migrations/004_assignment_recovery.sql",
+    f"{ML}/review_annotation/examples.json", f"{ML}/review_topics/catalog_v1.json",
+    f"{WEB}/public/example.json", "docs/packages/contracts/events/cases.events.v1.json",
+    "src/individual/DACode/migrations/001_initial_schema.sql",
+    "src/individual/DQCode/DQ_Zatsepina_Sprint3/sample_reviews.csv",
+]
+
+
+class ArtifactRules(unittest.TestCase):
+    def test_git_exclusions(self):
+        paths = "\n".join(PRIVATE + PUBLIC) + "\n"
+        result = subprocess.run(
+            ["git", "check-ignore", "--no-index", "--stdin"], cwd=ROOT,
+            input=paths, text=True, capture_output=True, check=True,
+        )
+        self.assertCountEqual(result.stdout.splitlines(), PRIVATE)
+
+    def test_no_blanket_ml_copy(self):
+        dockerfile = (ROOT / "deploy/Dockerfile").read_text()
+        self.assertNotRegex(dockerfile, rf"(?im)^COPY\s+{ML}/?\s")
+        ignore = (ROOT / "deploy/Dockerfile.dockerignore").read_text().splitlines()
+        self.assertNotIn(f"!{ML}/**", ignore)
+
+    @unittest.skipUnless(os.environ.get("VERIFY_DOCKER_IMAGES") == "1", "requires Docker Compose and BuildKit")
+    def test_build_images(self):
+        # Never pass the developer's checkout, ignored files or local secrets to the builder.
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / "source"
+            archive = Path(work) / "source.tar"
+            subprocess.run(["git", "archive", "-o", archive, "HEAD", "deploy",
+                            "docs/packages", "src/individual"], cwd=ROOT, check=True)
+            with tarfile.open(archive) as source:
+                source.extractall(root, filter="data")
+            marker = "PRIVATE_" + uuid.uuid4().hex + "=synthetic"
+            for name in PRIVATE + [f"{ML}/ml_worker/probe.json", f"{WEB}/public/probe.json",
+                                   f"{BE}/review_api/probe.csv", f"{ML}/verification/local_runs/probe.py"]:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                self.assertFalse(path.exists())
+                path.write_text(marker)
+
+            # COPY . in a scratch target exercises the real Dockerfile-specific matcher.
+            dockerfile = root / "deploy/Dockerfile"
+            original = dockerfile.read_bytes()
+            dockerfile.write_bytes(original + b"\nFROM scratch AS probe\nCOPY . /\n")
+            context = Path(work) / "context"
+            subprocess.run(["docker", "build", "-f", "deploy/Dockerfile", "--target", "probe",
+                            "--output", f"type=local,dest={context}", "."], cwd=root, check=True)
+            dockerfile.write_bytes(original)
+            for path in context.rglob("*"):
+                if path.is_file():
+                    self.assertNotEqual(path.read_bytes(), marker.encode(), path)
+            self.assertTrue((context / ML / "review_topics/catalog_v1.json").is_file())
+            self.assertFalse((context / ML / "verification").exists())
+
+            project = "isfeed-test-" + uuid.uuid4().hex
+            api, worker = f"{project}-api", f"{project}-worker"
+            compose = ["docker", "compose", "-p", project, "-f", "deploy/compose.yaml"]
+            try:
+                subprocess.run([*compose, "build", "api", "worker"], cwd=root, check=True)
+                for image, code in [(api, API_CHECK), (worker, WORKER_CHECK)]:
+                    subprocess.run(["docker", "run", "--rm", "--pull", "never", "--network", "none",
+                                    image, "python", "-c", code], check=True)
+                saved = Path(work) / "images.tar"
+                subprocess.run(["docker", "image", "save", "-o", saved, api, worker], check=True)
+                self.check_layers(saved, marker)
+            finally:
+                # A partially failed build may have produced only one image.
+                subprocess.run(["docker", "image", "rm", "--no-prune", api, worker], check=False)
+
+    def check_layers(self, saved, marker):
+        with tarfile.open(saved) as images:
+            manifest = json.load(images.extractfile("manifest.json"))
+            layers = {name for image in manifest for name in image["Layers"]}
+            self.assertTrue(layers)
+            for name in layers:
+                with tarfile.open(fileobj=images.extractfile(name), mode="r|*") as layer:
+                    for member in layer:
+                        if member.isfile() and member.size == len(marker):
+                            self.assertNotEqual(layer.extractfile(member).read(), marker.encode(), member.name)
+
+
+API_CHECK = """
+from pathlib import Path
+from fastapi.testclient import TestClient
+from app.site import panel
+from review_api.store import Store
+assert Path('review_api/migrations/004_assignment_recovery.sql').is_file()
+with TestClient(panel(Store('/tmp/check.sqlite'))) as client:
+    client.get('/panel/').raise_for_status()
+    client.get('/panel/mobile/').raise_for_status()
+    assert client.get('/api/v1/cases').status_code == 401
+"""
+
+WORKER_CHECK = """
+from pathlib import Path
+from ml_worker.models import Models
+from message_broker.project_contracts import SchemaValidation
+for queue in ('reviews.labeling', 'cases.events'):
+    SchemaValidation(queue)
+assert not Path('verification').exists()
+"""

@@ -64,9 +64,8 @@ jobs:
       - name: Check deployment and build Docker images
         working-directory: deploy
         run: |
-          python -m unittest discover -s auto
           docker compose -f compose.yaml -f compose.demo.yaml -f compose.https.yaml -f compose.team.yaml config -q
-          docker compose build api worker
+          VERIFY_DOCKER_IMAGES=1 python -m unittest discover -s auto
         env:
           DEMO_PASSWORD: ci-placeholder-do-not-deploy
           DEMO_ORIGIN: https://example.invalid

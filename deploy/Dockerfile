@@ -14,12 +14,16 @@ COPY src/individual/DQCode/DQ_Zatsepina_Sprint3/message_broker ./message_broker
 
 FROM common AS worker
 RUN pip install --no-cache-dir torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu &&     pip install --no-cache-dir transformers==4.57.6 'numpy>=1.26,<3' 'huggingface-hub>=0.34,<1' &&     mkdir /models && chown bank:bank /models
-COPY src/individual/MLCode/ ./
+COPY src/individual/MLCode/ml_worker/*.py src/individual/MLCode/ml_worker/sentiment_reference.json ./ml_worker/
+COPY src/individual/MLCode/review_annotation/*.py src/individual/MLCode/review_annotation/seed.json ./review_annotation/
+COPY src/individual/MLCode/review_topics/*.py src/individual/MLCode/review_topics/catalog_v1.json ./review_topics/
+COPY src/individual/MLCode/cluster_assigner/*.py ./cluster_assigner/
 COPY deploy/fetch_models.py ./
 # Deployment archives can be unpacked with umask 077. Keep code root-owned.
 RUN chgrp -R "$(id -g bank)" /opt/bank && chmod -R g+rX /opt/bank
 USER bank
-RUN test -r fetch_models.py && test -r ml_worker/__main__.py && test -r review_topics/catalog_v1.json
+RUN test -r review_topics/catalog_v1.json && test -r ml_worker/sentiment_reference.json && test -r review_annotation/seed.json && \
+    python -c "import fetch_models, ml_worker.__main__, ml_worker.context, ml_worker.scope, review_annotation.candidate, review_annotation.model, review_topics.quality_cli"
 ENV TOKENIZERS_PARALLELISM=false HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1
 CMD ["sh","-ec","python fetch_models.py && exec python -m ml_worker"]
 
