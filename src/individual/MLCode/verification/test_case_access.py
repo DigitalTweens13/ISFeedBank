@@ -11,6 +11,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from starlette.testclient import httpx
 from message_broker import build_feedback_broker
 from message_broker.project_contracts import configure_project_contracts
 from review_api.app import create_app
@@ -101,3 +102,16 @@ class CaseAccessTest(unittest.TestCase):
         headers = {"Authorization": "Bearer " + grant["access_token"]}
         self.assertEqual(self.client.get("cases/" + foreign["case_id"], headers=headers).status_code, 404)
         self.assertEqual(self.client.delete("demo/session", headers=headers).status_code, 204)
+
+    def test_failed_card_read_revokes_its_session(self):
+        own, foreign = self.events
+        requests = []
+        self.client.event_hooks["request"].append(requests.append)
+        with self.assertRaises(httpx.HTTPStatusError) as error:
+            VerificationAPI(self.client).case(foreign["case_id"], own["direction"])
+        self.assertEqual(error.exception.response.status_code, 404)
+        self.assertEqual([r.method for r in requests], ["POST", "GET", "DELETE"])
+        token = requests[1].headers["Authorization"]
+        self.assertTrue(requests[2].headers["Authorization"] == token)
+        self.assertNotIn("Authorization", self.client.headers)
+        self.assertEqual(self.client.get("cases", headers={"Authorization": token}).status_code, 401)
