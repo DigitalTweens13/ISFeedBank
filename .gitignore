@@ -6,6 +6,7 @@ dist/
 
 # Переменные окружения
 .env
+*.env
 
 # macOS
 .DS_Store

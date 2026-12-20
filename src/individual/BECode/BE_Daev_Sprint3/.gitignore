@@ -1,0 +1,7 @@
+.env*
+.run/
+*.sqlite*
+*.jsonl.gz
+*.dump
+*.log
+.pytest_cache/

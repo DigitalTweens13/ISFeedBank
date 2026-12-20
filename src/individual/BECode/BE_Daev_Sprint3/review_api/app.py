@@ -4,8 +4,9 @@ from datetime import date
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
+from .access import Actor, Sessions, router as session_router
 from .contracts import Analytics, Assignment, Failure, Fragment, Job, Review, ReviewResult, Status
-from .contracts import CaseDetail, Direction, FeedbackCase, OwnerSettings, RouteSettings, TopicRoute, UnroutedNegative
+from .contracts import CaseStatus, RouteEdit, CaseDetail, Direction, CaseSummary, OwnerSettings, RouteSettings, TopicRoute, UnroutedNegative
 from .outbox import LabelingInput, enqueue
 from .store import Conflict, MissingJob, Store, default_store
 
@@ -17,6 +18,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="ISFeedBank Reviews API", version="1.0.0", lifespan=lifespan)
+
+    app.state.sessions = Sessions()
+    app.include_router(session_router)
 
     @app.exception_handler(MissingJob)
     async def missing_job(request, exc):
@@ -94,26 +98,39 @@ def create_app(store: Store | None = None) -> FastAPI:
         return request.app.state.store.analytics(date_from, date_to, topic_id)
 
     @app.get("/api/v1/routing/topics", tags=["Routing"])
-    def routes(request: Request) -> list[TopicRoute]:
-        return request.app.state.store.list_routes()
+    def routes(request: Request, actor: Actor) -> list[TopicRoute]:
+        rows = request.app.state.store.list_routes()
+        if actor.direction:
+            return [r for r in rows if r.direction == actor.direction]
+        return rows
 
-    @app.put("/api/v1/routing/topics/{topic_id}", tags=["Routing"])
-    def configure_route(request: Request, topic_id: str, settings: RouteSettings) -> TopicRoute:
+    @app.put("/api/v1/routing/topics/{topic_id}", tags=["Routing"],
+             responses={409: {"description": "Route changed since it was read"}})
+    def configure_route(request: Request, actor: Actor, topic_id: str, settings: RouteEdit | RouteSettings) -> TopicRoute:
+        actor.require("admin")
         return request.app.state.store.set_route(topic_id, settings)
 
     @app.put("/api/v1/routing/directions/{direction}/owner", tags=["Routing"])
-    def configure_owner(request: Request, direction: Direction, settings: OwnerSettings) -> OwnerSettings:
+    def configure_owner(request: Request, actor: Actor, direction: Direction, settings: OwnerSettings) -> OwnerSettings:
+        actor.require("admin")
         request.app.state.store.set_owner(direction, settings.owner_id)
         return settings
 
     @app.get("/api/v1/cases", tags=["Cases"])
-    def cases(request: Request, direction: Direction | None = None, review_id: str | None = None,
-              limit: int = Query(100, ge=1, le=500), after: str = "") -> list[FeedbackCase]:
-        return request.app.state.store.list_cases(direction, review_id, limit, after)
+    def cases(request: Request, actor: Actor, direction: Direction | None = None, review_id: str | None = None,
+              limit: int = Query(100, ge=1, le=500), after: str = "",
+              status: CaseStatus | None = None, escalated: bool | None = None) -> list[CaseSummary]:
+        actor.require("head_of_direction", "product_owner", "cx_analyst")
+        if actor.direction:
+            if direction and direction != actor.direction:
+                raise HTTPException(403, "Недоступное направление")
+            direction = actor.direction
+        return request.app.state.store.list_cases(direction, review_id, limit, after, status, escalated)
 
     @app.get("/api/v1/cases/{case_id}", tags=["Cases"])
-    def case_detail(request: Request, case_id: str) -> CaseDetail:
-        case = request.app.state.store.get_case(case_id)
+    def case_detail(request: Request, actor: Actor, case_id: str) -> CaseDetail:
+        actor.require("head_of_direction", "product_owner")
+        case = request.app.state.store.get_case(case_id, direction=actor.direction)
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found")
         return case

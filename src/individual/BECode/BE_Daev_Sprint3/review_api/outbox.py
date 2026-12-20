@@ -5,11 +5,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from .contracts import Review
+from .privacy import ProtectedText
 
 class LabelingInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     review_id: UUID
-    text: str = Field(min_length=1, max_length=20000)
+    text: ProtectedText = Field(min_length=1, max_length=20000)
     source: Literal["banki_ru", "sravni_ru", "app_store", "google_play", "file_import", "api_batch"]
     rating: int = Field(ge=1, le=5, strict=True)
     published_at: datetime
@@ -26,7 +27,7 @@ def enqueue(store, item):
     event = item.event()
     review = Review(review_id=str(item.review_id), text=item.text, rating=item.rating, published_at=item.published_at)
     with store.transaction(write=True) as db:
-        inserted = store.insert(db, review)
+        inserted = store.insert(db, review, source=item.source)
         if not inserted:
             existing = Review.model_validate_json(store.row(db, review.review_id)["payload"])
             if existing != review:

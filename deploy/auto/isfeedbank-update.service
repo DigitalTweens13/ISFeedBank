@@ -1,0 +1,15 @@
+[Unit]
+Description=Update ISFeedBank after a successful main workflow
+Wants=network-online.target
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/isfeedbank-auto.env
+Environment=GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /usr/local/lib/isfeedbank/watch.py
+UMask=0077
+TimeoutStartSec=30min
+PrivateTmp=yes
+NoNewPrivileges=yes

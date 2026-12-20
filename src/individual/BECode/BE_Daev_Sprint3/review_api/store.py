@@ -1,10 +1,12 @@
 import os
 import sqlite3
+import json
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from . import routing
-from .contracts import CaseDetail, FeedbackCase, RoutingDecision, UnroutedNegative
+from .privacy import mask_contacts
+from .contracts import RouteEdit, CaseDetail, CaseSummary, RoutingDecision, UnroutedNegative
 
 from .contracts import Analytics, Assignment, CaseDraft, Change, Fragment, Job, Period, Review, ReviewResult, TopicPair
 
@@ -88,6 +90,17 @@ class Store:
                     FOREIGN KEY(review_id, topic_id) REFERENCES review_topic(review_id, topic_id),
                     UNIQUE(review_id, topic_id)
                 );
+                CREATE TABLE IF NOT EXISTS case_history (
+                    case_id TEXT NOT NULL REFERENCES feedback_case(case_id),
+                    version INTEGER NOT NULL, at TEXT NOT NULL, from_status TEXT,
+                    to_status TEXT NOT NULL, author_id TEXT NOT NULL, reason TEXT,
+                    PRIMARY KEY (case_id,version)
+                );
+                CREATE TRIGGER IF NOT EXISTS record_new_case AFTER INSERT ON feedback_case
+                BEGIN
+                    INSERT INTO case_history VALUES(NEW.case_id, NEW.version, NEW.created_at, NULL,
+                        NEW.status, 'Система', 'Обращение зарегистрировано');
+                END;
             """)
             if db.execute("PRAGMA user_version").fetchone()[0] == 0:
                 # Legacy databases stored one assignment directly on each fragment.
@@ -120,7 +133,7 @@ class Store:
             yield db
 
     @staticmethod
-    def insert(db, review: Review) -> bool:
+    def insert(db, review: Review, source='api_batch') -> bool:
         published = review.published_at
         day = published if type(published) is date else published.date()
         cursor = db.execute(
@@ -388,9 +401,13 @@ class Store:
         with self.transaction() as db:
             return routing.routes(db)
 
+    @staticmethod
+    def ensure_owner(db, owner_id):
+        db.execute("INSERT INTO product_owner VALUES (?) ON CONFLICT DO NOTHING", (owner_id,))
+
     def set_owner(self, direction, owner_id):
         with self.transaction(write=True) as db:
-            db.execute("INSERT INTO product_owner VALUES (?) ON CONFLICT DO NOTHING", (owner_id,))
+            self.ensure_owner(db,owner_id)
             db.execute("UPDATE product_direction SET owner_id=? WHERE direction=?", (owner_id, direction))
 
     def set_route(self, topic, settings):
@@ -404,27 +421,50 @@ class Store:
         except OverflowError as exc:
             raise ValueError("Deadline outside the supported date range") from exc
         with self.transaction(write=True) as db:
+            if isinstance(settings, RouteEdit):
+                actual = next((t for t in routing.routes(db) if t.topic_id == topic), None)
+                if actual is None:
+                    raise ValueError("Unknown topic")
+                if actual != settings.expected:
+                    raise Conflict("Route changed since it was read")
+                self.ensure_owner(db,settings.owner_id)
+                db.execute("UPDATE product_direction SET owner_id=? WHERE direction=?",
+                           (settings.owner_id, settings.direction))
             if settings.direction and not db.execute("""
                 SELECT 1 FROM product_direction JOIN product_owner USING(owner_id) WHERE direction=?
             """, (settings.direction,)).fetchone():
                 raise ValueError("Missing owner")
             updated = db.execute("""
                 UPDATE topic SET direction=?, auto_create_case=?, reaction_hours=? WHERE topic_id=?
-            """, (settings.direction, settings.auto_create_case, settings.reaction_hours, topic))
+            """, (settings.direction, int(settings.auto_create_case), settings.reaction_hours, topic))
             if not updated.rowcount:
                 raise ValueError("Unknown topic")
             return next(t for t in routing.routes(db) if t.topic_id == topic)
 
-    def list_cases(self, direction, review_id, limit, after):
+    def list_cases(self, direction, review_id, limit, after, status=None, escalated=None):
         with self.transaction() as db:
-            return [FeedbackCase(**row) for row in db.execute("""
-                SELECT * FROM feedback_case WHERE (? IS NULL OR direction=?)
-                AND (? IS NULL OR review_id=?) AND case_id>? ORDER BY case_id LIMIT ?
-            """, (direction, direction, review_id, review_id, after, limit))]
+            rows = db.execute("""
+                SELECT c.*, COALESCE((
+                    SELECT json_extract(f.payload, '$.text')
+                    FROM fragments f JOIN fragment_topic a USING(fragment_id)
+                    WHERE f.review_id=c.review_id AND f.sentiment='negative' AND a.topic_id=c.topic_id
+                    ORDER BY json_extract(f.payload, '$.start') LIMIT 1
+                ), json_extract(r.payload, '$.text')) AS preview,
+                (SELECT json_group_array(json_object('at', at, 'to_status', to_status))
+                 FROM (SELECT at, to_status FROM case_history h WHERE h.case_id=c.case_id
+                       AND h.from_status IS NOT h.to_status ORDER BY h.version DESC LIMIT 4)) AS recent_events
+                FROM feedback_case c JOIN reviews r USING(review_id)
+                WHERE (? IS NULL OR c.direction=?) AND (? IS NULL OR c.review_id=?)
+                AND (? IS NULL OR c.status=?) AND (? IS NULL OR (c.escalated_at IS NOT NULL)=?)
+                AND c.case_id>? ORDER BY c.case_id LIMIT ?
+            """, (direction, direction, review_id, review_id, status, status, escalated, escalated, after, limit))
+            return [CaseSummary(**{**row, "preview": mask_contacts(row["preview"])[:180],
+                                   "recent_events": json.loads(row["recent_events"])}) for row in rows]
 
-    def get_case(self, case_id):
+    def get_case(self, case_id, *, direction=None):
         with self.transaction() as db:
-            row = db.execute("SELECT * FROM feedback_case WHERE case_id=?", (case_id,)).fetchone()
+            row = db.execute("SELECT * FROM feedback_case WHERE case_id=? AND (? IS NULL OR direction=?)",
+                             (case_id, direction, direction)).fetchone()
             if not row:
                 return None
             review = Review.model_validate_json(self.row(db, row["review_id"])["payload"])
@@ -432,7 +472,9 @@ class Store:
                 SELECT a.fragment_id, a.complaint_id FROM fragments f JOIN fragment_topic a USING(fragment_id)
                 WHERE f.review_id=? AND a.topic_id=? AND f.sentiment='negative' ORDER BY a.fragment_id
             """, (row["review_id"], row["topic_id"])).fetchall()
-            return CaseDetail(**row, review_text=review.text, fragment_ids=[x[0] for x in links],
+            history = db.execute("""SELECT at,from_status,to_status,author_id,reason FROM case_history
+                                    WHERE case_id=? ORDER BY version""", (case_id,)).fetchall()
+            return CaseDetail(**row, history=[dict(e) for e in history], review_text=review.text, fragment_ids=[x[0] for x in links],
                               complaint_ids=sorted({x[1] for x in links if x[1] is not None}))
 
     def assign_case(self, case_id, owner_id, due_at):
@@ -448,6 +490,8 @@ class Store:
             db.execute("""
                 UPDATE feedback_case SET owner_id=?, due_at=?, version=version+1 WHERE case_id=?
             """, (owner_id, due_at.isoformat(), case_id))
+            db.execute("""INSERT INTO case_history VALUES(?, ?, ?, 'new', 'new', 'Система', ?)""",
+                       (case_id,row["version"]+1,datetime.now(timezone.utc).isoformat(),"Назначен владелец " + owner_id))
             return True
 
     def unrouted(self, start, end, topic, limit, offset):
@@ -462,4 +506,7 @@ class Store:
 
 
 def default_store() -> Store:
+    if os.environ.get("ISFEED_STORAGE") == "postgres":
+        from .postgres import PostgresStore
+        return PostgresStore(os.environ["DATABASE_URL"], os.environ.get("REDIS_URL"))
     return Store(os.environ.get("ISFEED_DB", "reviews.sqlite3"))

@@ -14,6 +14,12 @@ def client(tmp_path):
     store=Store(tmp_path/'test.db')
     with TestClient(create_app(store)) as c: yield c,store
 
+def session_headers(client, role, direction=None, owner=None):
+    grant = client.post("/api/v1/demo/session", json=dict(role=role, direction=direction, owner=owner))
+    grant.raise_for_status()
+    return {"Authorization": "Bearer " + grant.json()["access_token"]}
+
+
 def fixture(name): return json.loads((Path(__file__).parents[1]/'examples'/f'{name}.json').read_text(encoding='utf-8'))
 
 def test_rest(client):
@@ -291,7 +297,9 @@ def test_mixed_feedback_analytics_and_case_details(client):
     rid = result["review_id"]
     assert len(result["routing"]) == 5
     assert len(c.get(path + "/case-events").json()) == 2
+    c.headers.update(session_headers(c, "cx_analyst"))
     assert len(c.get("/api/v1/cases", params={"review_id": rid}).json()) == 2
+    c.headers.update(session_headers(c, "head_of_direction", "cards"))
     card, = c.get("/api/v1/cases?direction=cards").json()
     detail = c.get("/api/v1/cases/" + card["case_id"]).json()
     assert detail["review_text"].startswith("Задержали карту")
@@ -309,6 +317,7 @@ def test_mixed_feedback_analytics_and_case_details(client):
 def test_directory_and_snapshot_of_owner_and_deadline(client):
     from datetime import timedelta
     c, store = client
+    c.headers.update(session_headers(c, "admin"))
     routes = "/api/v1/routing/topics"
     assert len(c.get(routes).json()) == 11
     url = routes + "/102"
@@ -378,6 +387,7 @@ def test_bg_uses_registered_policy_after_reconfiguration(client):
     from review_api.bg_adapter import handle_registered
 
     c, store = client
+    c.headers.update(session_headers(c, "admin"))
     route = "/api/v1/routing/topics/102"
     owner = "/api/v1/routing/directions/cards/owner"
     settings = dict(direction="cards", auto_create_case=True, reaction_hours=6)

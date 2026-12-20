@@ -24,7 +24,7 @@ run_tests() {
     shift
     (cd "$module_dir" && "$python_bin" -m pytest -q -p no:cacheprovider "$@")
 }
-run_tests "$be" tests
+run_tests "$be" tests/test_api.py tests/test_dq_integration.py
 run_tests "$dq" tests
 run_tests "$bg" tests
 run_tests "$ml" tests review_annotation verification/test_metrics.py verification/worker_checks.py

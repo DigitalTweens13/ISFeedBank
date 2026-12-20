@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the approved ISFeedBank main revision
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
