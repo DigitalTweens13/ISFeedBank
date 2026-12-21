@@ -1,0 +1,19 @@
+@startuml da_web_dynamic
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include ../../main.puml
+title Загрузка пакета отзывов через веб-панель
+
+Person($ID_CX_ANALYST, "Аналитик клиентского опыта", "Загружает отзывы, анализирует настроения клиентов, формирует отчёты")
+System_Ext($ID_BANK_IAM, "Система управления доступом банка", "Единый вход и ролевая модель сотрудников банка")
+System_Boundary($ID_FEEDBACK_SYSTEM, "ИС управления обратной связью клиентов банка") {
+    Container($ID_WEB_PANEL, "Веб-панель", "React / TypeScript, SPA", "Дашборд настроений, реестры отзывов и обращений, справочники, отчёты")
+    Container($ID_API_BACKEND, "Backend API", "Python / FastAPI, JWT", "REST API, проверка доступа, статусная модель обращений, назначение владельцев, отчёты")
+    ContainerDb($ID_DATABASE, "База данных", "PostgreSQL 16", "Отзывы, разметка, обращения, история статусов, справочники, витрины аналитики")
+    Container($ID_MESSAGE_BROKER, "Брокер сообщений", "RabbitMQ", "Очереди reviews.labeling (задачи разметки) и cases.events (события по обращениям)")
+}
+Rel($ID_CX_ANALYST, $ID_WEB_PANEL, "1. Выбирает файл с пакетом отзывов и запускает загрузку", "HTTPS")
+Rel($ID_WEB_PANEL, $ID_API_BACKEND, "2. Отправляет пакет отзывов (POST /feedback/batches) с токеном сессии", "HTTPS / JSON, REST")
+Rel($ID_API_BACKEND, $ID_BANK_IAM, "3. Проверяет подпись токена по открытым ключам и получает роли сотрудника", "HTTPS / OAuth 2.0 (OIDC)")
+Rel($ID_API_BACKEND, $ID_DATABASE, "4. Обезличивает, отсеивает дубли и сохраняет принятые отзывы", "SQL / TCP")
+Rel($ID_API_BACKEND, $ID_MESSAGE_BROKER, "5. Ставит задачу разметки на каждый принятый отзыв в очередь reviews.labeling", "AMQP")
+@enduml
